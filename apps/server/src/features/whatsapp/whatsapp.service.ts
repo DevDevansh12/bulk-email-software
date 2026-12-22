@@ -50,7 +50,12 @@ import {
   type BuiltWhatsAppRecipient,
   type WhatsAppRecipientList,
 } from './whatsapp-recipients.js';
-import { computeStatusUpdate, type MetaStatusEvent } from './whatsapp-webhook.logic.js';
+import {
+  computeStatusUpdate,
+  maskPhone,
+  type InboundMessage,
+  type MetaStatusEvent,
+} from './whatsapp-webhook.logic.js';
 
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 300;
@@ -201,7 +206,11 @@ export async function resolveWhatsAppSender(userId: string): Promise<ResolvedWha
     return {
       mode: 'live',
       source: 'user',
-      credentials: { phoneNumberId: row['phone_number_id'], accessToken: row['access_token'], wabaId: row['waba_id'] || undefined },
+      credentials: {
+        phoneNumberId: row['phone_number_id'],
+        accessToken: row['access_token'],
+        wabaId: row['waba_id'] || undefined,
+      },
     };
   }
   const system = systemCredentials();
@@ -227,7 +236,10 @@ export async function getEffectiveSenderMode(userId: string): Promise<EffectiveS
 }
 
 /** Save or update user's WhatsApp Meta config. Changing credentials clears the verified state. */
-export async function saveWhatsAppConfig(userId: string, input: WhatsAppConfigInput): Promise<WhatsAppConfig> {
+export async function saveWhatsAppConfig(
+  userId: string,
+  input: WhatsAppConfigInput
+): Promise<WhatsAppConfig> {
   const existing = await loadConfigRow(userId);
 
   let finalToken = input.accessToken.trim();
@@ -239,7 +251,9 @@ export async function saveWhatsAppConfig(userId: string, input: WhatsAppConfigIn
   const phoneNumberId = input.phoneNumberId.trim();
   const wabaId = (input.wabaId || '').trim();
   if (!/^\d+$/.test(phoneNumberId)) {
-    throw createError.badRequest('Phone Number ID must be the numeric ID from WhatsApp Manager → API Setup (not the phone number itself).');
+    throw createError.badRequest(
+      'Phone Number ID must be the numeric ID from WhatsApp Manager → API Setup (not the phone number itself).'
+    );
   }
   if (wabaId && !/^\d+$/.test(wabaId)) {
     throw createError.badRequest('WhatsApp Business Account ID must be numeric.');
@@ -272,7 +286,9 @@ export async function saveWhatsAppConfig(userId: string, input: WhatsAppConfigIn
 
   if (error || !data) {
     logger.error({ dbError: error?.message, userId }, 'Failed to save WhatsApp config');
-    throw createError.internal('Failed to save WhatsApp config. If this persists, apply the latest database migration.');
+    throw createError.internal(
+      'Failed to save WhatsApp config. If this persists, apply the latest database migration.'
+    );
   }
 
   logger.info({ userId, phoneNumberId, verificationReset: changed }, 'WhatsApp config saved');
@@ -297,14 +313,22 @@ export async function deleteWhatsAppConfig(userId: string): Promise<void> {
 export async function testWhatsAppConfig(userId: string): Promise<WhatsAppConfigTestResult> {
   const row = await loadConfigRow(userId);
   const credentials: MetaCredentials | null = row?.['access_token']
-    ? { phoneNumberId: row['phone_number_id'], accessToken: row['access_token'], wabaId: row['waba_id'] || undefined }
+    ? {
+        phoneNumberId: row['phone_number_id'],
+        accessToken: row['access_token'],
+        wabaId: row['waba_id'] || undefined,
+      }
     : systemCredentials();
 
   if (!credentials) {
     throw createError.badRequest('Save your WhatsApp credentials first, then test the connection.');
   }
 
-  const phone = await graphRequest<{ display_phone_number?: string; verified_name?: string; quality_rating?: string }>(
+  const phone = await graphRequest<{
+    display_phone_number?: string;
+    verified_name?: string;
+    quality_rating?: string;
+  }>(
     `${credentials.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
     credentials.accessToken,
     graphOptions()
@@ -314,20 +338,30 @@ export async function testWhatsAppConfig(userId: string): Promise<WhatsAppConfig
   if (!phone.ok) {
     result = { success: false, message: phone.error.message };
   } else if (credentials.wabaId) {
-    const waba = await graphRequest<{ id: string }>(`${credentials.wabaId}?fields=id,name`, credentials.accessToken, graphOptions());
+    const waba = await graphRequest<{ id: string }>(
+      `${credentials.wabaId}?fields=id,name`,
+      credentials.accessToken,
+      graphOptions()
+    );
     result = waba.ok
       ? { success: true, message: 'Meta API connection verified.' }
-      : { success: false, message: `Phone number OK, but the WhatsApp Business Account ID failed: ${waba.error.message}` };
+      : {
+          success: false,
+          message: `Phone number OK, but the WhatsApp Business Account ID failed: ${waba.error.message}`,
+        };
   } else {
     result = {
       success: true,
-      message: 'Meta API connection verified. Add your WhatsApp Business Account ID to sync templates.',
+      message:
+        'Meta API connection verified. Add your WhatsApp Business Account ID to sync templates.',
     };
   }
   if (phone.ok) {
     result = {
       ...result,
-      ...(phone.data.display_phone_number && { displayPhoneNumber: phone.data.display_phone_number }),
+      ...(phone.data.display_phone_number && {
+        displayPhoneNumber: phone.data.display_phone_number,
+      }),
       ...(phone.data.verified_name && { verifiedName: phone.data.verified_name }),
       ...(phone.data.quality_rating && { qualityRating: phone.data.quality_rating }),
     };
@@ -350,12 +384,21 @@ export async function testWhatsAppConfig(userId: string): Promise<WhatsAppConfig
       .eq('id', row['id'])
       .eq('access_token', credentials.accessToken); // don't mark a concurrently-replaced token
     if (error) {
-      logger.error({ dbError: error.message, userId }, 'Failed to store WhatsApp verification result');
-      return { ...result, message: `${result.message} (The result could not be saved: apply the latest database migration.)` };
+      logger.error(
+        { dbError: error.message, userId },
+        'Failed to store WhatsApp verification result'
+      );
+      return {
+        ...result,
+        message: `${result.message} (The result could not be saved: apply the latest database migration.)`,
+      };
     }
   }
 
-  logger.info({ userId, success: result.success, source: row ? 'user' : 'system' }, 'WhatsApp config test completed');
+  logger.info(
+    { userId, success: result.success, source: row ? 'user' : 'system' },
+    'WhatsApp config test completed'
+  );
   return result;
 }
 
@@ -363,7 +406,9 @@ export async function testWhatsAppConfig(userId: string): Promise<WhatsAppConfig
 
 function rowToTemplate(t: TemplateRow): WhatsAppTemplate {
   const components = t.components ?? null;
-  const analysis = components ? analyzeTemplateComponents(components, t.parameter_format ?? undefined) : null;
+  const analysis = components
+    ? analyzeTemplateComponents(components, t.parameter_format ?? undefined)
+    : null;
   return {
     id: t['id'],
     userId: t['user_id'],
@@ -375,7 +420,9 @@ function rowToTemplate(t: TemplateRow): WhatsAppTemplate {
     // Rows never synced from Meta are local drafts, whatever older code stored
     status: t['meta_template_id'] ? t['status'] || 'PENDING' : 'LOCAL_DRAFT',
     metaTemplateId: t['meta_template_id'] ?? undefined,
-    parameterFormat: analysis?.parameterFormat ?? (t.parameter_format === 'NAMED' ? 'NAMED' : t.parameter_format ? 'POSITIONAL' : undefined),
+    parameterFormat:
+      analysis?.parameterFormat ??
+      (t.parameter_format === 'NAMED' ? 'NAMED' : t.parameter_format ? 'POSITIONAL' : undefined),
     unsupportedReason: analysis?.unsupportedReason,
     syncedAt: t['synced_at'] ?? undefined,
     createdAt: t['created_at'],
@@ -437,22 +484,25 @@ interface MetaTemplateRecord {
 export async function syncWhatsAppTemplates(userId: string): Promise<WhatsAppTemplateSyncResult> {
   const sender = await resolveWhatsAppSender(userId);
   if (sender.mode !== 'live') {
-    throw createError.badRequest('Template sync needs real WhatsApp credentials (simulation mode has no templates).');
+    throw createError.badRequest(
+      'Template sync needs real WhatsApp credentials (simulation mode has no templates).'
+    );
   }
   const { credentials } = sender;
   if (!credentials.wabaId) {
-    throw createError.badRequest('Add your WhatsApp Business Account ID (WABA ID) in Settings → WhatsApp Config to sync templates.');
+    throw createError.badRequest(
+      'Add your WhatsApp Business Account ID (WABA ID) in Settings → WhatsApp Config to sync templates.'
+    );
   }
 
   const records: MetaTemplateRecord[] = [];
   let after: string | undefined;
   for (let page = 0; page < 20; page++) {
     const query = `fields=id,name,language,status,category,parameter_format,components&limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`;
-    const res = await graphRequest<{ data: MetaTemplateRecord[]; paging?: { cursors?: { after?: string }; next?: string } }>(
-      `${credentials.wabaId}/message_templates?${query}`,
-      credentials.accessToken,
-      graphOptions()
-    );
+    const res = await graphRequest<{
+      data: MetaTemplateRecord[];
+      paging?: { cursors?: { after?: string }; next?: string };
+    }>(`${credentials.wabaId}/message_templates?${query}`, credentials.accessToken, graphOptions());
     if (!res.ok) throw createError.badRequest(`Template sync failed: ${res.error.message}`);
     records.push(...(res.data.data || []));
     after = res.data.paging?.next ? res.data.paging.cursors?.after : undefined;
@@ -478,10 +528,14 @@ export async function syncWhatsAppTemplates(userId: string): Promise<WhatsAppTem
   });
 
   if (rows.length > 0) {
-    const { error } = await supabaseAdmin.from('whatsapp_templates').upsert(rows, { onConflict: 'user_id,meta_template_id' });
+    const { error } = await supabaseAdmin
+      .from('whatsapp_templates')
+      .upsert(rows, { onConflict: 'user_id,meta_template_id' });
     if (error) {
       logger.error({ dbError: error.message, userId }, 'Failed to store synced templates');
-      throw createError.internal('Templates were fetched from Meta but could not be saved. Apply the latest database migration and retry.');
+      throw createError.internal(
+        'Templates were fetched from Meta but could not be saved. Apply the latest database migration and retry.'
+      );
     }
   }
 
@@ -494,7 +548,8 @@ export async function syncWhatsAppTemplates(userId: string): Promise<WhatsAppTem
     .not('meta_template_id', 'is', null);
   if (ids.length > 0) staleQuery = staleQuery.not('meta_template_id', 'in', `(${ids.join(',')})`);
   const { error: staleError } = await staleQuery;
-  if (staleError) logger.warn({ dbError: staleError.message, userId }, 'Failed to mark deleted templates');
+  if (staleError)
+    logger.warn({ dbError: staleError.message, userId }, 'Failed to mark deleted templates');
 
   const templates = await getWhatsAppTemplates(userId);
   logger.info({ userId, synced: rows.length }, 'WhatsApp templates synced from Meta');
@@ -522,10 +577,14 @@ async function getSendableTemplate(userId: string, templateId: string): Promise<
     );
   }
   if (template.status !== 'APPROVED') {
-    throw createError.badRequest(`Template "${template.name}" is ${template.status} in Meta — only APPROVED templates can be sent.`);
+    throw createError.badRequest(
+      `Template "${template.name}" is ${template.status} in Meta — only APPROVED templates can be sent.`
+    );
   }
   if (template.unsupportedReason) {
-    throw createError.badRequest(`Template "${template.name}" can't be sent from this app: ${template.unsupportedReason}`);
+    throw createError.badRequest(
+      `Template "${template.name}" can't be sent from this app: ${template.unsupportedReason}`
+    );
   }
   return template;
 }
@@ -595,7 +654,10 @@ export async function getWhatsAppCampaigns(userId: string): Promise<WhatsAppCamp
   return (data || []).map(rowToSummary);
 }
 
-export async function getWhatsAppCampaignById(id: string, userId: string): Promise<WhatsAppCampaignDetail> {
+export async function getWhatsAppCampaignById(
+  id: string,
+  userId: string
+): Promise<WhatsAppCampaignDetail> {
   const { data: campaign, error } = await supabaseAdmin
     .from('whatsapp_campaigns')
     .select('*, whatsapp_recipients (*)')
@@ -641,10 +703,16 @@ export interface PreparedDispatch {
 /** Validate everything BEFORE opening the SSE stream so errors return as normal JSON. */
 export async function prepareWhatsAppDispatch(
   userId: string,
-  input: WhatsAppListInput & { title: string; mode: WhatsAppMessageMode; bodyText?: string | undefined }
+  input: WhatsAppListInput & {
+    title: string;
+    mode: WhatsAppMessageMode;
+    bodyText?: string | undefined;
+  }
 ): Promise<PreparedDispatch> {
   if (input.mode === 'template' && !input.templateId) {
-    throw createError.badRequest('Select an approved Meta template, or switch to a free-form text message.');
+    throw createError.badRequest(
+      'Select an approved Meta template, or switch to a free-form text message.'
+    );
   }
   if (input.mode === 'text' && !input.bodyText?.trim()) {
     throw createError.badRequest('Message text is required for free-form messages.');
@@ -657,7 +725,9 @@ export async function prepareWhatsAppDispatch(
   });
 
   if (!list.phoneColumn) {
-    throw createError.badRequest('Could not find a phone number column. Add a header such as "phone" to the first row.');
+    throw createError.badRequest(
+      'Could not find a phone number column. Add a header such as "phone" to the first row.'
+    );
   }
   if (list.sendable.length === 0) {
     throw createError.badRequest(
@@ -701,12 +771,20 @@ export async function createWhatsAppCampaign(
     .single();
 
   if (error || !data) {
-    logger.error({ dbError: error?.message, userId: prepared.userId }, 'Failed to create WhatsApp campaign record');
-    throw createError.internal('Failed to create WhatsApp campaign. If this persists, apply the latest database migration.');
+    logger.error(
+      { dbError: error?.message, userId: prepared.userId },
+      'Failed to create WhatsApp campaign record'
+    );
+    throw createError.internal(
+      'Failed to create WhatsApp campaign. If this persists, apply the latest database migration.'
+    );
   }
 
   const campaignId = data.id as string;
-  const recipients: StoredRecipient[] = prepared.list.sendable.map((r) => ({ ...r, id: randomUUID() }));
+  const recipients: StoredRecipient[] = prepared.list.sendable.map((r) => ({
+    ...r,
+    id: randomUUID(),
+  }));
 
   for (let i = 0; i < recipients.length; i += INSERT_CHUNK) {
     const chunk = recipients.slice(i, i + INSERT_CHUNK).map((r) => ({
@@ -719,7 +797,10 @@ export async function createWhatsAppCampaign(
     }));
     const { error: insertError } = await supabaseAdmin.from('whatsapp_recipients').insert(chunk);
     if (insertError) {
-      logger.error({ dbError: insertError.message, campaignId }, 'Failed to store WhatsApp recipients');
+      logger.error(
+        { dbError: insertError.message, campaignId },
+        'Failed to store WhatsApp recipients'
+      );
       await supabaseAdmin.from('whatsapp_campaigns').delete().eq('id', campaignId);
       throw createError.internal('Failed to store WhatsApp recipients. Nothing was sent.');
     }
@@ -736,7 +817,10 @@ export async function refreshWhatsAppCampaignCounts(campaignId: string): Promise
   failed: number;
 } | null> {
   const base = () =>
-    supabaseAdmin.from('whatsapp_recipients').select('id', { count: 'exact', head: true }).eq('campaign_id', campaignId);
+    supabaseAdmin
+      .from('whatsapp_recipients')
+      .select('id', { count: 'exact', head: true })
+      .eq('campaign_id', campaignId);
 
   try {
     const results = await Promise.all([
@@ -751,7 +835,12 @@ export async function refreshWhatsAppCampaignCounts(campaignId: string): Promise
     }) as [number, number, number, number];
     const { error } = await supabaseAdmin
       .from('whatsapp_campaigns')
-      .update({ sent_count: sent, delivered_count: delivered, read_count: read, failed_count: failed })
+      .update({
+        sent_count: sent,
+        delivered_count: delivered,
+        read_count: read,
+        failed_count: failed,
+      })
       .eq('id', campaignId);
     if (error) throw new Error(error.message);
     return { sent, delivered, read, failed };
@@ -789,7 +878,14 @@ export async function dispatchWhatsAppCampaign(
     .eq('id', campaignId);
   if (startError) persistenceErrors++;
 
-  log.info({ total, mode: prepared.mode, sender: prepared.sender.mode === 'live' ? prepared.sender.source : 'simulation' }, 'WhatsApp dispatch started');
+  log.info(
+    {
+      total,
+      mode: prepared.mode,
+      sender: prepared.sender.mode === 'live' ? prepared.sender.source : 'simulation',
+    },
+    'WhatsApp dispatch started'
+  );
 
   for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
     const batch = recipients.slice(i, i + BATCH_SIZE);
@@ -817,26 +913,52 @@ export async function dispatchWhatsAppCampaign(
                   },
                   recipient.variableValues
                 )
-              : buildTextMessagePayload(recipient.phone, renderTextBody(prepared.bodyText ?? '', recipient.mergeData));
+              : buildTextMessagePayload(
+                  recipient.phone,
+                  renderTextBody(prepared.bodyText ?? '', recipient.mergeData)
+                );
 
-          const result = await sendWhatsAppMessage(prepared.sender.credentials, payload, graphOptions());
+          const result = await sendWhatsAppMessage(
+            prepared.sender.credentials,
+            payload,
+            graphOptions()
+          );
           if (result.ok) {
             sent++;
             status = 'sent';
-            update = { status: 'sent', wamid: result.wamid, sent_at: new Date().toISOString(), error: null, error_code: null };
+            update = {
+              status: 'sent',
+              wamid: result.wamid,
+              sent_at: new Date().toISOString(),
+              error: null,
+              error_code: null,
+            };
           } else {
             failed++;
             status = 'failed';
             reason = result.error.message;
-            update = { status: 'failed', error: result.error.message, error_code: result.error.code };
-            log.warn({ recipientId: recipient.id, code: result.error.code }, 'WhatsApp message rejected');
+            update = {
+              status: 'failed',
+              error: result.error.message,
+              error_code: result.error.code,
+            };
+            log.warn(
+              { recipientId: recipient.id, code: result.error.code },
+              'WhatsApp message rejected'
+            );
           }
         }
 
-        const { error } = await supabaseAdmin.from('whatsapp_recipients').update(update).eq('id', recipient.id);
+        const { error } = await supabaseAdmin
+          .from('whatsapp_recipients')
+          .update(update)
+          .eq('id', recipient.id);
         if (error) {
           persistenceErrors++;
-          log.error({ recipientId: recipient.id, dbError: error.message }, 'Failed to record WhatsApp recipient status');
+          log.error(
+            { recipientId: recipient.id, dbError: error.message },
+            'Failed to record WhatsApp recipient status'
+          );
         }
 
         emitter.progress({
@@ -887,7 +1009,10 @@ export async function dispatchWhatsAppCampaign(
     log.error({ dbError: finalError.message }, 'Failed to store final WhatsApp campaign status');
   }
 
-  log.info({ total, sent, failed, simulated, persistenceErrors, outcome }, 'WhatsApp dispatch complete');
+  log.info(
+    { total, sent, failed, simulated, persistenceErrors, outcome },
+    'WhatsApp dispatch complete'
+  );
   return { campaignId, total, sent, failed, simulated, isSimulation, persistenceErrors, outcome };
 }
 
@@ -922,7 +1047,10 @@ export async function processStatusEvent(event: MetaStatusEvent): Promise<boolea
         await sleep(2_000);
         continue;
       }
-      logger.info({ wamid: event.id, status: event.status }, 'WhatsApp status for unknown message id — ignored');
+      logger.info(
+        { wamid: event.id, status: event.status },
+        'WhatsApp status for unknown message id — ignored'
+      );
       return false;
     }
 
@@ -944,4 +1072,76 @@ export async function processStatusEvent(event: MetaStatusEvent): Promise<boolea
     // Lost a race with another callback — re-read and re-evaluate
   }
   return false;
+}
+
+// ── Inbound messages ────────────────────────────────────────────────────────
+
+let inboundTableMissingWarned = false;
+
+/** Owner of a Meta phone number, or null for the system default / unknown / ambiguous number. */
+async function resolvePhoneNumberOwner(phoneNumberId: string): Promise<string | null> {
+  if (!phoneNumberId) return null;
+  const { data, error } = await supabaseAdmin
+    .from('whatsapp_configs')
+    .select('user_id')
+    .eq('phone_number_id', phoneNumberId)
+    .limit(2);
+  if (error) throw new Error(`Config lookup failed: ${error.message}`);
+  // Two users saving the same number can't both own its inbox — leave it unassigned
+  return data?.length === 1 ? (data[0]!['user_id'] as string) : null;
+}
+
+/**
+ * Store one inbound WhatsApp message. Idempotent on wamid: Meta retries
+ * webhooks, so the same message can arrive more than once.
+ * Returns true when a new row was stored.
+ */
+export async function recordInboundMessage(message: InboundMessage): Promise<boolean> {
+  const userId = await resolvePhoneNumberOwner(message.phoneNumberId);
+
+  const { data, error } = await supabaseAdmin
+    .from('whatsapp_inbound_messages')
+    .upsert(
+      {
+        wamid: message.wamid,
+        user_id: userId,
+        phone_number_id: message.phoneNumberId,
+        from_phone: message.from,
+        contact_name: message.contactName,
+        message_type: message.type,
+        text_body: message.text,
+        media_id: message.mediaId,
+        context_wamid: message.contextWamid,
+        payload: message.raw,
+        received_at: message.receivedAt,
+      },
+      { onConflict: 'wamid', ignoreDuplicates: true }
+    )
+    .select('id');
+
+  if (error) {
+    const missingTable =
+      error.code === '42P01' ||
+      error.code === 'PGRST205' ||
+      /whatsapp_inbound_messages/.test(error.message);
+    if (missingTable) {
+      if (!inboundTableMissingWarned) {
+        inboundTableMissingWarned = true;
+        logger.error(
+          'Inbound WhatsApp messages are not being stored: run supabase/whatsapp_inbound_migration.sql'
+        );
+      }
+      return false;
+    }
+    throw new Error(`Inbound message insert failed: ${error.message}`);
+  }
+
+  const stored = (data?.length ?? 0) > 0;
+  logger.info(
+    { wamid: message.wamid, from: maskPhone(message.from), type: message.type, userId, stored },
+    stored
+      ? 'WhatsApp inbound message stored'
+      : 'WhatsApp inbound message already stored (duplicate delivery)'
+  );
+  return stored;
 }

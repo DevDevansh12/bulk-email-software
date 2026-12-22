@@ -23,6 +23,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 
 import { env } from './config/env.js';
+import { isWhatsAppWebhookPath } from './features/whatsapp/whatsapp-webhook.logic.js';
 import { notFoundMiddleware, errorMiddleware } from './middleware/error.middleware.js';
 import { httpLogger } from './middleware/http-logger.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
@@ -49,7 +50,7 @@ export function createApp(): express.Application {
       limit: '10mb',
       // Meta signs the exact raw bytes; keep them only for the WhatsApp webhook
       verify: (req, _res, buf) => {
-        if ((req as express.Request).originalUrl?.includes('/whatsapp/webhook')) {
+        if (isWhatsAppWebhookPath((req as express.Request).originalUrl)) {
           (req as express.Request).rawBody = Buffer.from(buf);
         }
       },

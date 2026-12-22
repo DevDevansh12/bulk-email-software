@@ -61,6 +61,8 @@ export const env = cleanEnv(process.env, {
   /** Graph API version for all Meta calls. Meta retires versions ~2 years after release. */
   WHATSAPP_GRAPH_API_VERSION: str({ default: 'v23.0' }),
   /** Token you enter in Meta App Dashboard → WhatsApp → Configuration → Webhook. No default on purpose. */
+  WHATSAPP_VERIFY_TOKEN: str({ default: '' }),
+  /** Legacy name for WHATSAPP_VERIFY_TOKEN, still honored when the new name is unset. */
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: str({ default: '' }),
   /** Meta App Secret — verifies X-Hub-Signature-256 on webhook POSTs. Required in production. */
   WHATSAPP_APP_SECRET: str({ default: '' }),

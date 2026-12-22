@@ -133,9 +133,7 @@ export const refreshTokenRateLimiter = rateLimit({
   max: 20 * DEV_MULTIPLIER,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  handler: rateLimitHandler(
-    'Too many token refresh requests. Please try again in 15 minutes.'
-  ),
+  handler: rateLimitHandler('Too many token refresh requests. Please try again in 15 minutes.'),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -291,9 +289,7 @@ export const whatsappMetaApiRateLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req: Request) => req.user?.id || req.ip || 'unknown',
-  handler: rateLimitHandler(
-    'Meta API check limit reached (20 per hour). Please try again later.'
-  ),
+  handler: rateLimitHandler('Meta API check limit reached (20 per hour). Please try again later.'),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -329,6 +325,28 @@ export const trackingRateLimiter = rateLimit({
 });
 
 /**
+ * Meta WhatsApp webhook rate limiter
+ *
+ * Limits: 3000 requests per minute per IP
+ *
+ * Meta sends one callback per sent/delivered/read/failed event and per inbound
+ * message, from a small pool of IPs, so a bulk campaign produces large bursts.
+ * Requests that return 429 are retried by Meta, but sustained throttling makes
+ * it drop events — hence a high ceiling. Authenticity is enforced separately by
+ * the X-Hub-Signature-256 check; this only caps abuse of the public endpoint.
+ *
+ * Applied to:
+ * - GET/POST /api/webhooks/whatsapp (and legacy /api/v1/whatsapp/webhook)
+ */
+export const whatsappWebhookRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 3000,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: rateLimitHandler('Too many webhook requests from this IP.'),
+});
+
+/**
  * Cron endpoint rate limiter
  *
  * Limits: 100 requests per hour per IP
@@ -349,9 +367,7 @@ export const cronRateLimiter = rateLimit({
   max: 100 * DEV_MULTIPLIER,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  handler: rateLimitHandler(
-    'Too many cron requests from this IP. Please try again in 1 hour.'
-  ),
+  handler: rateLimitHandler('Too many cron requests from this IP. Please try again in 1 hour.'),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -382,7 +398,5 @@ export const authenticatedApiRateLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req: Request) => req.user?.id || req.ip || 'unknown',
-  handler: rateLimitHandler(
-    'Too many API requests. Please try again in 15 minutes.'
-  ),
+  handler: rateLimitHandler('Too many API requests. Please try again in 15 minutes.'),
 });

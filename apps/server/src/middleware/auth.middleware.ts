@@ -10,13 +10,14 @@
  * req.user is populated with id, email, and role from the JWT claims.
  * Role is read from user_metadata.role (set via Supabase Admin API on register).
  */
+import type { UserRole } from '@saas/shared';
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+
 import { env } from '../config/env.js';
 import { supabaseAdmin } from '../config/supabase.js';
 import { createError } from '../lib/app-error.js';
 import { logger } from '../lib/logger.js';
-import type { UserRole } from '@saas/shared';
 
 // ── Augment Express Request ────────────────────────────────────────────────────
 
@@ -69,7 +70,11 @@ function verifySupabaseToken(token: string): SupabaseJwtPayload {
 
 // ── authenticate ──────────────────────────────────────────────────────────────
 
-export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
+export async function authenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
   const token = extractBearerToken(req);
 
   if (!token) {
@@ -101,10 +106,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   // Fallback: Local JWT verification
   try {
     const payload = verifySupabaseToken(token);
-    const appRole: UserRole =
-      payload.app_metadata?.role ??
-      payload.user_metadata?.role ??
-      'member';
+    const appRole: UserRole = payload.app_metadata?.role ?? payload.user_metadata?.role ?? 'member';
 
     req.user = {
       id: payload.sub,
@@ -129,10 +131,7 @@ export function authenticateOptional(req: Request, _res: Response, next: NextFun
 
   try {
     const payload = verifySupabaseToken(token);
-    const appRole: UserRole =
-      payload.app_metadata?.role ??
-      payload.user_metadata?.role ??
-      'member';
+    const appRole: UserRole = payload.app_metadata?.role ?? payload.user_metadata?.role ?? 'member';
 
     req.user = {
       id: payload.sub,
@@ -155,7 +154,12 @@ export function authorize(...allowedRoles: UserRole[]) {
     }
     if (!allowedRoles.includes(req.user.role)) {
       logger.warn(
-        { userId: req.user.id, userRole: req.user.role, requiredRoles: allowedRoles, path: req.path },
+        {
+          userId: req.user.id,
+          userRole: req.user.role,
+          requiredRoles: allowedRoles,
+          path: req.path,
+        },
         'Authorization denied'
       );
       throw createError.forbidden(`Access denied. Required role: ${allowedRoles.join(' or ')}.`);

@@ -7,19 +7,21 @@
  * - API versioning (introduce /v2 without breaking /v1 consumers)
  */
 import type { Application } from 'express';
+
 import { env } from '../config/env.js';
-import { healthRouter } from './health.routes.js';
+import { aiRouter } from '../features/ai/ai.routes.js';
+import { analyticsRouter } from '../features/analytics/analytics.routes.js';
+import { audiencesRouter } from '../features/audiences/audiences.routes.js';
 import { authRouter } from '../features/auth/auth.routes.js';
 import { campaignsRouter } from '../features/campaigns/campaigns.routes.js';
-import { trackingRouter } from '../features/tracking/tracking.routes.js';
-import { audiencesRouter } from '../features/audiences/audiences.routes.js';
-import { analyticsRouter } from '../features/analytics/analytics.routes.js';
-import { whatsappRouter } from '../features/whatsapp/whatsapp.routes.js';
-import { whatsappWebhookRouter } from '../features/whatsapp/whatsapp-webhook.routes.js';
 import { smtpRouter } from '../features/smtp/smtp.routes.js';
-import { aiRouter } from '../features/ai/ai.routes.js';
 import { templatesRouter } from '../features/templates/templates.routes.js';
+import { trackingRouter } from '../features/tracking/tracking.routes.js';
+import { whatsappWebhookRouter } from '../features/whatsapp/whatsapp-webhook.routes.js';
+import { whatsappRouter } from '../features/whatsapp/whatsapp.routes.js';
+
 import { cronRouter } from './cron.routes.js';
+import { healthRouter } from './health.routes.js';
 
 export function registerRoutes(app: Application): void {
   const base = `/api/${env.API_VERSION}`;
@@ -29,6 +31,8 @@ export function registerRoutes(app: Application): void {
 
   // ── Public Tracking & Webhook routes ─────────────────────────────────────
   app.use(`${base}/tracking`, trackingRouter);
+  // Meta WhatsApp webhook — canonical URL registered in Meta, plus the legacy path
+  app.use('/api/webhooks/whatsapp', whatsappWebhookRouter);
   app.use(`${base}/whatsapp/webhook`, whatsappWebhookRouter);
 
   // ── Cron Job routes ───────────────────────────────────────────────────────

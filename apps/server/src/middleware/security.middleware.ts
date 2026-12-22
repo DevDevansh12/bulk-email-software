@@ -9,18 +9,20 @@
  * rateLimit    — Brute-force and DoS protection at the application layer
  * compression  — Gzip responses (must come before routes, after security headers)
  */
-import type { Application, Request, Response } from 'express';
-import helmet from 'helmet';
-import cors from 'cors';
-import hpp from 'hpp';
-import rateLimit from 'express-rate-limit';
 import compression from 'compression';
+import cors from 'cors';
+import type { Application, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import hpp from 'hpp';
+
 import { env } from '../config/env.js';
+import { isWhatsAppWebhookPath } from '../features/whatsapp/whatsapp-webhook.logic.js';
 
 export function applySecurityMiddleware(app: Application): void {
   // ── Helmet: HTTP security headers ────────────────────────────────────────
   const isProduction = env.NODE_ENV === 'production';
-  
+
   app.use(
     helmet({
       // Content Security Policy
@@ -77,7 +79,7 @@ export function applySecurityMiddleware(app: Application): void {
     cors({
       origin: (origin, callback) => {
         const allowedOrigins = env.CLIENT_URL.split(',').map((o) => o.trim());
-        
+
         // No origin header means:
         // 1. Same-origin request (browser loading HTML from same domain) - ALLOW
         // 2. Server-to-server (curl, Postman, mobile apps) - ALLOW in dev only
@@ -117,6 +119,9 @@ export function applySecurityMiddleware(app: Application): void {
     legacyHeaders: false,
     // Skip rate limiting for health checks in development
     skip: (req: Request) => {
+      // Meta delivers webhook callbacks in bursts from a few IPs (one per sent/
+      // delivered/read event); the webhook router has its own, larger limit.
+      if (isWhatsAppWebhookPath(req.originalUrl)) return true;
       return env.NODE_ENV === 'development' && req.path.startsWith('/health');
     },
     handler: (_req: Request, res: Response) => {

@@ -1,9 +1,12 @@
-import type { Request, Response, NextFunction } from 'express';
 import type { ApiErrorResponse } from '@saas/shared';
 import { HttpStatus } from '@saas/shared';
+import type { Request, Response, NextFunction } from 'express';
+
+import { env } from '../config/env.js';
+import { isWhatsAppWebhookPath } from '../features/whatsapp/whatsapp-webhook.logic.js';
 import { AppError } from '../lib/app-error.js';
 import { logger } from '../lib/logger.js';
-import { env } from '../config/env.js';
+import { redactQuery, redactUrl } from '../lib/redact-url.js';
 
 export function errorMiddleware(
   err: unknown,
@@ -11,18 +14,13 @@ export function errorMiddleware(
   res: Response,
   _next: NextFunction
 ): void {
-  
   let appError: AppError;
 
   if (err instanceof AppError) {
     appError = err;
   } else if (err instanceof SyntaxError && 'body' in err) {
     // Malformed JSON body
-    appError = new AppError(
-      'Invalid JSON in request body',
-      HttpStatus.BAD_REQUEST,
-      'INVALID_JSON'
-    );
+    appError = new AppError('Invalid JSON in request body', HttpStatus.BAD_REQUEST, 'INVALID_JSON');
   } else {
     // Unknown / programming error — treat as 500
     appError = new AppError(
@@ -32,18 +30,22 @@ export function errorMiddleware(
     );
     // Non-operational: log with full error for alerting
     logger.error(
-      { 
-        err: err instanceof Error ? {
-          name: err.name,
-          message: err.message,
-          stack: err.stack,
-        } : err,
+      {
+        err:
+          err instanceof Error
+            ? {
+                name: err.name,
+                message: err.message,
+                stack: err.stack,
+              }
+            : err,
         requestId: req.id,
         method: req.method,
-        url: req.url,
-        body: req.body,
-        query: req.query,
-      }, 
+        url: redactUrl(req.url),
+        // Webhook bodies carry customers' messages and phone numbers — never log them
+        body: isWhatsAppWebhookPath(req.originalUrl) ? '[OMITTED]' : req.body,
+        query: redactQuery(req.query),
+      },
       'Unhandled error - see error details'
     );
   }
@@ -80,5 +82,11 @@ export function errorMiddleware(
  * AFTER all route registrations.
  */
 export function notFoundMiddleware(req: Request, _res: Response, next: NextFunction): void {
-  next(new AppError(`Route not found: ${req.method} ${req.url}`, HttpStatus.NOT_FOUND, 'ROUTE_NOT_FOUND'));
+  next(
+    new AppError(
+      `Route not found: ${req.method} ${redactUrl(req.url)}`,
+      HttpStatus.NOT_FOUND,
+      'ROUTE_NOT_FOUND'
+    )
+  );
 }

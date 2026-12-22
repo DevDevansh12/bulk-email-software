@@ -22,7 +22,7 @@ with a "apply the latest database migration" error.
 1. Go to **https://developers.facebook.com/apps** → **Create App** → type **Business**.
 2. On the app dashboard, add the **WhatsApp** product (**Set up**).
 3. Open **WhatsApp → API Setup**. Note:
-   - **Phone number ID** — a long number such as `109876543210985`. This is *not* the phone number itself.
+   - **Phone number ID** — a long number such as `109876543210985`. This is _not_ the phone number itself.
    - **WhatsApp Business Account ID (WABA ID)** — needed to sync templates.
 4. With Meta's free **test number** you can only message recipients you add under **To → Manage phone
    number list** (each one confirms a code on WhatsApp). Messages to other numbers fail with error `131030`.
@@ -93,12 +93,12 @@ first test.
 
 Outcomes:
 
-| Shown | Meaning |
-|---|---|
-| All messages accepted by Meta | Meta returned a message id for every recipient |
-| Finished with some rejections | Some were rejected — each row shows Meta's reason |
-| All messages were rejected | Nothing was accepted; see reasons |
-| Progress stream interrupted | The browser lost the stream. Sending continues on the server — open the campaign page |
+| Shown                         | Meaning                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| All messages accepted by Meta | Meta returned a message id for every recipient                                        |
+| Finished with some rejections | Some were rejected — each row shows Meta's reason                                     |
+| All messages were rejected    | Nothing was accepted; see reasons                                                     |
+| Progress stream interrupted   | The browser lost the stream. Sending continues on the server — open the campaign page |
 
 "Accepted" is not "delivered". Delivered/read need the webhook (next step).
 
@@ -110,16 +110,19 @@ customer-service window (the recipient messaged you recently). Everyone else fai
 1. Pick a random verify token and set both on the server, then restart:
 
    ```env
-   WHATSAPP_WEBHOOK_VERIFY_TOKEN=<random string you choose>
+   WHATSAPP_VERIFY_TOKEN=<random string you choose>
    WHATSAPP_APP_SECRET=<Meta App Dashboard → App settings → Basic → App secret>
    ```
 
 2. Meta App Dashboard → **WhatsApp → Configuration → Webhook → Edit**:
-   - **Callback URL:** `https://<your-domain>/api/v1/whatsapp/webhook` (must be public HTTPS)
-   - **Verify token:** the same `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
-3. Under **Webhook fields**, subscribe to **messages**.
+   - **Callback URL:** `https://<your-domain>/api/webhooks/whatsapp` (must be public HTTPS;
+     the old `/api/v1/whatsapp/webhook` path still works)
+   - **Verify token:** the same `WHATSAPP_VERIFY_TOKEN`
+3. Under **Webhook fields**, subscribe to **messages** (delivery statuses and inbound customer
+   messages). Run `supabase/whatsapp_inbound_migration.sql` so inbound messages are stored.
 
 Security:
+
 - There is no default verify token; verification is refused until you set one.
 - Every POST must carry a valid `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the App
   Secret). Without `WHATSAPP_APP_SECRET`, webhook POSTs are **rejected in production** and accepted
@@ -142,23 +145,23 @@ an unconfigured account gets "WhatsApp is not configured".
 
 ## Troubleshooting
 
-| Symptom / Meta code | Cause | Fix |
-|---|---|---|
-| `190` | Token expired/invalid (often the 24-hour temporary token) | Create a System User token (step 2), save, Test Connection |
-| `10`, `200` | Token lacks permission or isn't assigned to the WABA | Add both permissions; assign the WhatsApp account to the system user |
-| `100` (subcode 33) | Wrong Phone Number ID / WABA ID, or no access | Copy IDs again from API Setup |
-| `131030` | Recipient not in the test number's allowed list | Add the number under API Setup → To |
-| `131047` | Free-form text outside the 24-hour window | Send an approved template |
-| `131026` | Undeliverable (not on WhatsApp, old app, terms not accepted) | Verify the number; nothing to retry |
-| `131049` | Meta limited marketing messages to this user | Retry much later, not immediately |
-| `131050` | Recipient stopped marketing messages | Remove from marketing lists |
-| `132000` / `132012` | Template parameter count/format mismatch | Sync templates; check the variable mapping |
-| `132001` | Template/language not found or not approved | Sync templates; confirm language code |
-| `130429`, `131056` | Rate limits | Retried automatically with backoff; slow down if persistent |
-| `133010` | Number not registered with Cloud API | Finish registration in WhatsApp Manager |
-| Accepted but never "Delivered" | Webhook not configured or failing signature | Step 6; check server logs for "invalid X-Hub-Signature-256" |
-| Webhook verification fails in Meta | Verify token not set or mismatched | Set `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, restart, retry |
-| "Delivery status unknown" | Network error reaching Meta mid-request | The message may or may not have been sent — check the recipient before resending |
+| Symptom / Meta code                | Cause                                                        | Fix                                                                              |
+| ---------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `190`                              | Token expired/invalid (often the 24-hour temporary token)    | Create a System User token (step 2), save, Test Connection                       |
+| `10`, `200`                        | Token lacks permission or isn't assigned to the WABA         | Add both permissions; assign the WhatsApp account to the system user             |
+| `100` (subcode 33)                 | Wrong Phone Number ID / WABA ID, or no access                | Copy IDs again from API Setup                                                    |
+| `131030`                           | Recipient not in the test number's allowed list              | Add the number under API Setup → To                                              |
+| `131047`                           | Free-form text outside the 24-hour window                    | Send an approved template                                                        |
+| `131026`                           | Undeliverable (not on WhatsApp, old app, terms not accepted) | Verify the number; nothing to retry                                              |
+| `131049`                           | Meta limited marketing messages to this user                 | Retry much later, not immediately                                                |
+| `131050`                           | Recipient stopped marketing messages                         | Remove from marketing lists                                                      |
+| `132000` / `132012`                | Template parameter count/format mismatch                     | Sync templates; check the variable mapping                                       |
+| `132001`                           | Template/language not found or not approved                  | Sync templates; confirm language code                                            |
+| `130429`, `131056`                 | Rate limits                                                  | Retried automatically with backoff; slow down if persistent                      |
+| `133010`                           | Number not registered with Cloud API                         | Finish registration in WhatsApp Manager                                          |
+| Accepted but never "Delivered"     | Webhook not configured or failing signature                  | Step 6; check server logs for "invalid X-Hub-Signature-256"                      |
+| Webhook verification fails in Meta | Verify token not set or mismatched                           | Set `WHATSAPP_VERIFY_TOKEN`, restart, retry                                      |
+| "Delivery status unknown"          | Network error reaching Meta mid-request                      | The message may or may not have been sent — check the recipient before resending |
 
 Server logs never contain the access token or App Secret; they include the campaign id,
 recipient id and Meta error code for each failure.

@@ -16,10 +16,12 @@
  * - No cache for index.html (ensures users get latest version)
  * - Compression handled by compression middleware
  */
-import express, { type Request, type Response, type NextFunction } from 'express';
+import { existsSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync } from 'fs';
+
+import express, { type Request, type Response, type NextFunction } from 'express';
+
 import { logger } from '../lib/logger.js';
 
 // ESM equivalent of __dirname
@@ -48,15 +50,18 @@ const PUBLIC_DIR =
 const INDEX_HTML = join(PUBLIC_DIR, 'index.html');
 
 // Log path diagnostics at module load time
-logger.info({
-  cwd: process.cwd(),
-  dirname: __dirname,
-  filename: __filename,
-  publicDirCandidates: PUBLIC_DIR_CANDIDATES,
-  publicDirUsing: PUBLIC_DIR,
-  indexHtml: INDEX_HTML,
-  indexExists: existsSync(INDEX_HTML),
-}, 'Static middleware paths initialized');
+logger.info(
+  {
+    cwd: process.cwd(),
+    dirname: __dirname,
+    filename: __filename,
+    publicDirCandidates: PUBLIC_DIR_CANDIDATES,
+    publicDirUsing: PUBLIC_DIR,
+    indexHtml: INDEX_HTML,
+    indexExists: existsSync(INDEX_HTML),
+  },
+  'Static middleware paths initialized'
+);
 
 /**
  * Check if the public directory exists.
@@ -65,18 +70,21 @@ logger.info({
 function isPublicDirAvailable(): boolean {
   const publicExists = existsSync(PUBLIC_DIR);
   const indexExists = existsSync(INDEX_HTML);
-  
+
   // Log diagnostics for troubleshooting production issues
-  logger.debug({
-    publicDir: PUBLIC_DIR,
-    indexHtml: INDEX_HTML,
-    publicExists,
-    indexExists,
-    cwd: process.cwd(),
-    dirname: __dirname,
-    filename: __filename,
-  }, 'Static file directory check');
-  
+  logger.debug(
+    {
+      publicDir: PUBLIC_DIR,
+      indexHtml: INDEX_HTML,
+      publicExists,
+      indexExists,
+      cwd: process.cwd(),
+      dirname: __dirname,
+      filename: __filename,
+    },
+    'Static file directory check'
+  );
+
   return publicExists && indexExists;
 }
 
@@ -91,10 +99,10 @@ function isPublicDirAvailable(): boolean {
 export function serveStaticFiles() {
   // Check if public directory exists
   const isAvailable = isPublicDirAvailable();
-  
+
   if (!isAvailable) {
     logger.error(
-      { 
+      {
         publicDir: PUBLIC_DIR,
         indexHtml: INDEX_HTML,
         cwd: process.cwd(),
@@ -106,7 +114,7 @@ export function serveStaticFiles() {
     if (process.env['NODE_ENV'] === 'production') {
       throw new Error(
         `Production build error: React build not found at ${PUBLIC_DIR}. ` +
-        `Ensure 'npm run build' completed successfully and apps/server/public/ exists.`
+          `Ensure 'npm run build' completed successfully and apps/server/public/ exists.`
       );
     }
 
@@ -167,34 +175,31 @@ export function serveSpaFallback() {
     const isHealthCheck = req.path.startsWith('/health');
     const hasExtension = /\.[a-zA-Z0-9]+$/.test(req.path);
     const isPublicAvailable = isPublicDirAvailable();
-    
-    if (
-      isApiRoute ||
-      isHealthCheck ||
-      hasExtension ||
-      !isPublicAvailable ||
-      res.headersSent
-    ) {
+
+    if (isApiRoute || isHealthCheck || hasExtension || !isPublicAvailable || res.headersSent) {
       return next();
     }
 
     // Serve index.html for all other routes (React Router catch-all)
     res.sendFile(INDEX_HTML, (err) => {
       if (err) {
-        logger.error({ 
-          err: {
-            name: err.name,
-            message: err.message,
-            stack: err.stack,
-            code: (err as NodeJS.ErrnoException).code,
+        logger.error(
+          {
+            err: {
+              name: err.name,
+              message: err.message,
+              stack: err.stack,
+              code: (err as NodeJS.ErrnoException).code,
+            },
+            path: req.path,
+            indexHtml: INDEX_HTML,
+            publicDir: PUBLIC_DIR,
+            publicExists: existsSync(PUBLIC_DIR),
+            indexExists: existsSync(INDEX_HTML),
+            cwd: process.cwd(),
           },
-          path: req.path,
-          indexHtml: INDEX_HTML,
-          publicDir: PUBLIC_DIR,
-          publicExists: existsSync(PUBLIC_DIR),
-          indexExists: existsSync(INDEX_HTML),
-          cwd: process.cwd(),
-        }, 'Failed to send index.html - detailed diagnostics');
+          'Failed to send index.html - detailed diagnostics'
+        );
         next(err);
       }
     });
