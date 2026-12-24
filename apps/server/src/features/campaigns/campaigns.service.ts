@@ -30,11 +30,16 @@ import { logger } from '../../lib/logger.js';
 import { readSpreadsheet } from '../../lib/spreadsheet.js';
 import { classifySmtpError } from '../smtp/smtp-errors.js';
 import { selectSmtpProvider } from '../smtp/smtp-provider.js';
-import { buildTransporter, lookupSmtpSettingsWithPassword, sendMailWithRetry } from '../smtp/smtp.service.js';
+import {
+  buildTransporter,
+  lookupSmtpSettingsWithPassword,
+  sendMailWithRetry,
+} from '../smtp/smtp.service.js';
 
+import { renderEmailHtml } from './email-html.js';
 import { buildEmailRecipients, type BuiltRecipient } from './recipient-list.js';
 
-const BATCH_SIZE = 10;      // emails per batch
+const BATCH_SIZE = 10; // emails per batch
 const BATCH_DELAY_MS = 500; // ms between batches — be nice to SMTP servers
 const RECIPIENT_PAGE_SIZE = 500; // stays below PostgREST's default 1000-row response cap
 const INSERT_CHUNK = 500;
@@ -44,7 +49,7 @@ export interface CampaignPayload {
   fromName: string;
   body: string; // HTML or plain text
   scheduledAt?: string; // ISO 8601 — if set, campaign is deferred
-  attachments?: any[];
+  attachments?: { filename: string; content: string; encoding: string; contentType?: string }[];
 }
 
 export interface CronProcessResult {
@@ -63,7 +68,11 @@ export interface ParsedRecipients {
 
 // ── File parsing (preview + send share one implementation) ────────────────────
 
-export function parseFilePreview(buffer: Buffer, filename: string, fileSize?: number): ParsePreviewResponse {
+export function parseFilePreview(
+  buffer: Buffer,
+  filename: string,
+  fileSize?: number
+): ParsePreviewResponse {
   const sheet = readSpreadsheet(buffer, filename);
   const result = buildEmailRecipients(sheet);
 
@@ -157,9 +166,15 @@ export async function createCampaign(
 
     const { error: insertError } = await supabaseAdmin.from('campaign_recipients').insert(chunk);
     if (insertError) {
-      logger.error({ dbError: insertError.message, campaignId }, 'Failed to store campaign recipients');
+      logger.error(
+        { dbError: insertError.message, campaignId },
+        'Failed to store campaign recipients'
+      );
       // Don't leave a half-written campaign behind (recipients cascade)
-      const { error: cleanupError } = await supabaseAdmin.from('campaigns').delete().eq('id', campaignId);
+      const { error: cleanupError } = await supabaseAdmin
+        .from('campaigns')
+        .delete()
+        .eq('id', campaignId);
       if (cleanupError) {
         await supabaseAdmin
           .from('campaigns')
@@ -182,7 +197,10 @@ export async function createCampaign(
     throw createError.internal('Campaign was created but could not be queued for sending.');
   }
 
-  logger.info({ userId, campaignId, scheduledAt, recipientCount: recipients.length }, 'Campaign created');
+  logger.info(
+    { userId, campaignId, scheduledAt, recipientCount: recipients.length },
+    'Campaign created'
+  );
   return { campaignId };
 }
 
@@ -219,10 +237,15 @@ interface CampaignRecipientRow {
   click_count?: number | null;
 }
 
-function rowToSummary(c: CampaignRow, uniqueOverride?: { opens: number; clicks: number }): CampaignSummary {
+function rowToSummary(
+  c: CampaignRow,
+  uniqueOverride?: { opens: number; clicks: number }
+): CampaignSummary {
   const sentCount = c.sent_count || 0;
-  const uniqueOpens = uniqueOverride?.opens ?? (typeof c.unique_opens === 'number' ? c.unique_opens : null);
-  const uniqueClicks = uniqueOverride?.clicks ?? (typeof c.unique_clicks === 'number' ? c.unique_clicks : null);
+  const uniqueOpens =
+    uniqueOverride?.opens ?? (typeof c.unique_opens === 'number' ? c.unique_opens : null);
+  const uniqueClicks =
+    uniqueOverride?.clicks ?? (typeof c.unique_clicks === 'number' ? c.unique_clicks : null);
 
   return {
     id: c.id,
@@ -246,7 +269,11 @@ function rowToSummary(c: CampaignRow, uniqueOverride?: { opens: number; clicks: 
   };
 }
 
-export async function getCampaigns(userId: string, page: number, limit: number): Promise<{ campaigns: CampaignSummary[], total: number }> {
+export async function getCampaigns(
+  userId: string,
+  page: number,
+  limit: number
+): Promise<{ campaigns: CampaignSummary[]; total: number }> {
   const offset = (page - 1) * limit;
 
   const { data, error, count } = await supabaseAdmin
@@ -261,18 +288,23 @@ export async function getCampaigns(userId: string, page: number, limit: number):
     throw createError.internal('Failed to fetch campaigns');
   }
 
-  return { campaigns: ((data || []) as CampaignRow[]).map((c) => rowToSummary(c)), total: count || 0 };
+  return {
+    campaigns: ((data || []) as CampaignRow[]).map((c) => rowToSummary(c)),
+    total: count || 0,
+  };
 }
 
 export async function getCampaignById(campaignId: string, userId: string): Promise<CampaignDetail> {
   const { data: campaign, error } = await supabaseAdmin
     .from('campaigns')
-    .select(`
+    .select(
+      `
       *,
       campaign_recipients (
         id, email, name, status, error, sent_at, opened_at, clicked_at, open_count, click_count
       )
-    `)
+    `
+    )
     .eq('id', campaignId)
     .eq('user_id', userId)
     .single();
@@ -305,10 +337,7 @@ export async function getCampaignById(campaignId: string, userId: string): Promi
 
 export async function getDashboardStats(userId: string): Promise<DashboardStats> {
   // select('*') tolerates databases where the tracking columns are not migrated yet
-  const { data, error } = await supabaseAdmin
-    .from('campaigns')
-    .select('*')
-    .eq('user_id', userId);
+  const { data, error } = await supabaseAdmin.from('campaigns').select('*').eq('user_id', userId);
 
   if (error) {
     logger.error({ dbError: error.message, userId }, 'Failed to fetch dashboard stats');
@@ -316,7 +345,11 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
   }
 
   const campaignsByStatus: Record<CampaignStatus, number> = {
-    pending: 0, scheduled: 0, sending: 0, completed: 0, failed: 0,
+    pending: 0,
+    scheduled: 0,
+    sending: 0,
+    completed: 0,
+    failed: 0,
   };
   let totalEmailsSent = 0;
   let totalEmailsFailed = 0;
@@ -345,7 +378,6 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
     uniqueClicks,
   };
 }
-
 
 // ── Sending ───────────────────────────────────────────────────────────────────
 
@@ -379,119 +411,16 @@ function buildHtml(
   recipientId: string
 ): string {
   // Replace merge variables in body (HTML-escaped)
-  let bodyContent = replaceVariables(body, mergeData, { escape: true });
+  const bodyContent = replaceVariables(body, mergeData, { escape: true });
 
   const serverUrl = env.SERVER_URL || `http://localhost:${env.PORT}`;
   const trackingBase = `${serverUrl}/api/${env.API_VERSION}/tracking`;
 
-  const isHtml = /<[a-z][\s\S]*>/i.test(bodyContent);
-  if (!isHtml) {
-    bodyContent = `<p>${bodyContent.replace(/\n/g, '<br/>')}</p>`;
-  }
-
-  // Rewrite links for click tracking: <a href="http..."> -> <a href="http://localhost:5000/api/v1/tracking/click/campaignId/recipientId?url=http...">
-  bodyContent = bodyContent.replace(/<a\s+(?:[^>]*?\s+)?href=["'](https?:\/\/[^"']+)["']/gi, (_match, url) => {
-    const trackingClickUrl = `${trackingBase}/click/${campaignId}/${recipientId}?url=${encodeURIComponent(url)}`;
-    return `<a href="${trackingClickUrl}"`;
-  });
-
-  // Inject open tracking pixel at the bottom of the body
-  const openPixelTag = `<img src="${trackingBase}/open/${campaignId}/${recipientId}.gif" width="1" height="1" alt="" style="display:none;width:1px;height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;" />`;
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      width: 100% !important;
-      background-color: #f8fafc;
-      -webkit-text-size-adjust: 100%;
-      -ms-text-size-adjust: 100%;
-    }
-    .wrapper {
-      width: 100%;
-      table-layout: fixed;
-      background-color: #f8fafc;
-      padding-top: 24px;
-      padding-bottom: 24px;
-    }
-    .content-table {
-      max-width: 600px;
-      width: 100%;
-      margin: 0 auto;
-      background-color: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      border-collapse: separate;
-    }
-    .content-td {
-      padding: 32px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      font-size: 16px;
-      line-height: 1.6;
-      color: #1e293b;
-      text-align: left;
-    }
-    p {
-      margin-top: 0;
-      margin-bottom: 16px;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 0;
-      margin-bottom: 16px;
-      color: #0f172a;
-      font-weight: 600;
-    }
-    h1 { font-size: 24px; line-height: 1.25; }
-    h2 { font-size: 20px; line-height: 1.3; }
-    h3 { font-size: 18px; line-height: 1.35; }
-    a {
-      color: #4f46e5;
-      text-decoration: underline;
-    }
-    ul, ol {
-      margin-top: 0;
-      margin-bottom: 16px;
-      padding-left: 24px;
-    }
-    li {
-      margin-bottom: 8px;
-    }
-    img {
-      max-width: 100%;
-      height: auto;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <!--[if (gte mso 9)|(IE)]>
-    <table width="600" align="center" style="border-spacing:0;font-family:sans-serif;color:#1e293b;">
-    <tr>
-    <td style="padding:0;">
-    <![endif]-->
-    <table class="content-table" align="center" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td class="content-td">
-          <div style="font-size: 16px; line-height: 1.6; color: #1e293b;">
-            ${bodyContent}
-          </div>
-        </td>
-      </tr>
-    </table>
-    <!--[if (gte mso 9)|(IE)]>
-    </td>
-    </tr>
-    </table>
-    <![endif]-->
-  </div>
-  ${openPixelTag}
-</body>
-</html>`;
+  return renderEmailHtml(
+    bodyContent,
+    `${trackingBase}/click/${campaignId}/${recipientId}`,
+    `${trackingBase}/open/${campaignId}/${recipientId}.gif`
+  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -508,7 +437,9 @@ interface ResolvedSender {
 }
 
 /** Explicit provider selection — a failed lookup never falls back to another server. */
-async function resolveSender(userId: string): Promise<{ sender: ResolvedSender } | { error: string }> {
+async function resolveSender(
+  userId: string
+): Promise<{ sender: ResolvedSender } | { error: string }> {
   const lookup = await lookupSmtpSettingsWithPassword(userId);
   const selection = selectSmtpProvider(lookup, {
     configured: isSystemSmtpConfigured(),
@@ -532,7 +463,9 @@ async function resolveSender(userId: string): Promise<{ sender: ResolvedSender }
 
   try {
     const transporter = await emailService.getSystemTransporter();
-    return { sender: { kind: 'system', transporter, fromAddress: env.EMAIL_FROM, close: () => undefined } };
+    return {
+      sender: { kind: 'system', transporter, fromAddress: env.EMAIL_FROM, close: () => undefined },
+    };
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'System SMTP is unavailable' };
   }
@@ -546,7 +479,10 @@ interface PendingRecipientRow {
 }
 
 /** Keyset pagination over pending recipients (offsets would shift as rows are updated). */
-async function fetchPendingRecipients(campaignId: string, afterId: string | null): Promise<PendingRecipientRow[]> {
+async function fetchPendingRecipients(
+  campaignId: string,
+  afterId: string | null
+): Promise<PendingRecipientRow[]> {
   let query = supabaseAdmin
     .from('campaign_recipients')
     .select('id, email, name, merge_data')
@@ -568,16 +504,23 @@ async function failPendingRecipients(campaignId: string, reason: string): Promis
     .update({ status: 'failed', error: reason })
     .eq('campaign_id', campaignId)
     .eq('status', 'pending');
-  if (error) logger.error({ dbError: error.message, campaignId }, 'Failed to mark pending recipients as failed');
+  if (error)
+    logger.error(
+      { dbError: error.message, campaignId },
+      'Failed to mark pending recipients as failed'
+    );
 }
 
-async function countRecipients(campaignId: string, status: 'sent' | 'failed'): Promise<number | null> {
+async function countRecipients(
+  campaignId: string,
+  status: 'sent' | 'failed'
+): Promise<number | null> {
   const { count, error } = await supabaseAdmin
     .from('campaign_recipients')
     .select('id', { count: 'exact', head: true })
     .eq('campaign_id', campaignId)
     .eq('status', status);
-  return error ? null : count ?? 0;
+  return error ? null : (count ?? 0);
 }
 
 /** Final campaign status computed from the stored recipient rows (source of truth). */
@@ -610,7 +553,10 @@ async function finalizeCampaign(
  * Send a campaign without SSE — used for immediate sends (fire-and-forget)
  * and by the cron job for scheduled campaigns. All progress goes to the database.
  */
-export async function sendCampaignHeadless(campaignId: string, userId: string): Promise<CronProcessResult> {
+export async function sendCampaignHeadless(
+  campaignId: string,
+  userId: string
+): Promise<CronProcessResult> {
   // Lock atomically — prevents double-processing by cron + immediate trigger.
   // Only 'scheduled' is claimable: 'pending' means the recipient list is still being written.
   const { data: locked, error: lockErr } = await supabaseAdmin
@@ -623,7 +569,10 @@ export async function sendCampaignHeadless(campaignId: string, userId: string): 
 
   const campaign = locked?.[0];
   if (lockErr || !campaign) {
-    logger.info({ campaignId, dbError: lockErr?.message }, 'Headless send: campaign already locked/processing — skipping');
+    logger.info(
+      { campaignId, dbError: lockErr?.message },
+      'Headless send: campaign already locked/processing — skipping'
+    );
     return { campaignId, userId, subject: '', total: 0, sent: 0, failed: 0 };
   }
 
@@ -655,7 +604,12 @@ export async function sendCampaignHeadless(campaignId: string, userId: string): 
       const info = classifySmtpError(err);
       const reason = `${sender.kind === 'user' ? 'Your SMTP server' : 'System SMTP'}: ${info.message}`;
       log.error(
-        { provider: sender.kind, category: info.category, code: info.code, responseCode: info.responseCode },
+        {
+          provider: sender.kind,
+          category: info.category,
+          code: info.code,
+          responseCode: info.responseCode,
+        },
         'SMTP pre-flight check failed'
       );
       await failPendingRecipients(campaignId, reason);
@@ -692,7 +646,10 @@ export async function sendCampaignHeadless(campaignId: string, userId: string): 
             try {
               await sendMailWithRetry(sender.transporter, {
                 // The campaign's From Name wins; the SMTP profile's name is the fallback
-                from: { name: payload.fromName || sender.fromName || 'Bulk Email Platform', address: sender.fromAddress },
+                from: {
+                  name: payload.fromName || sender.fromName || 'Bulk Email Platform',
+                  address: sender.fromAddress,
+                },
                 to: recipient.email,
                 subject: replaceVariables(payload.subject, mergeData, { escape: false }),
                 html: buildHtml(payload.body, mergeData, campaignId, recipient.id),
@@ -705,17 +662,29 @@ export async function sendCampaignHeadless(campaignId: string, userId: string): 
               const info = classifySmtpError(err);
               update = { status: 'failed', error: info.message };
               log.warn(
-                { recipientId: recipient.id, category: info.category, code: info.code, responseCode: info.responseCode },
+                {
+                  recipientId: recipient.id,
+                  category: info.category,
+                  code: info.code,
+                  responseCode: info.responseCode,
+                },
                 'Failed to send campaign email'
               );
               // Credentials stopped working mid-campaign: stop instead of failing every remaining recipient
-              if (info.category === 'auth') abortReason = `Not attempted — campaign stopped: ${info.message}`;
+              if (info.category === 'auth')
+                abortReason = `Not attempted — campaign stopped: ${info.message}`;
             }
 
-            const { error } = await supabaseAdmin.from('campaign_recipients').update(update).eq('id', recipient.id);
+            const { error } = await supabaseAdmin
+              .from('campaign_recipients')
+              .update(update)
+              .eq('id', recipient.id);
             if (error) {
               persistenceErrors++;
-              log.error({ recipientId: recipient.id, dbError: error.message }, 'Failed to record recipient status');
+              log.error(
+                { recipientId: recipient.id, dbError: error.message },
+                'Failed to record recipient status'
+              );
             }
           })
         );

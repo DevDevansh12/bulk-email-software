@@ -1,17 +1,29 @@
 import type { CampaignDetail } from '@saas/shared';
-import { ArrowLeft, Send, Users, Clock, AlertCircle, Copy, Download, Search, Check, XCircle, Eye } from 'lucide-react';
+import {
+  ArrowLeft,
+  Send,
+  Users,
+  Clock,
+  AlertCircle,
+  Copy,
+  Download,
+  Search,
+  Check,
+  XCircle,
+  Eye,
+} from 'lucide-react';
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { EmailPreview } from '@/components/ui/EmailPreview';
 import { FilterTabs } from '@/components/ui/FilterTabs';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from '@/components/ui/Toast';
 import { apiClient } from '@/lib/api-client';
 import { fetchCampaign } from '@/lib/campaigns-api';
-
 
 export function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,7 +40,7 @@ export function CampaignDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    
+
     const loadData = async () => {
       try {
         setLoading(true);
@@ -36,7 +48,11 @@ export function CampaignDetailPage() {
         const data = await fetchCampaign(id);
         setCampaign(data);
       } catch (err) {
-        setError(err instanceof Error ? `Failed to load campaign details: ${err.message}` : 'Failed to load campaign details.');
+        setError(
+          err instanceof Error
+            ? `Failed to load campaign details: ${err.message}`
+            : 'Failed to load campaign details.'
+        );
       } finally {
         setLoading(false);
       }
@@ -59,22 +75,24 @@ export function CampaignDetailPage() {
             clearInterval(interval);
           }
         })
-        .catch((err: unknown) => setPollError(err instanceof Error ? err.message : 'Connection problem'));
+        .catch((err: unknown) =>
+          setPollError(err instanceof Error ? err.message : 'Connection problem')
+        );
     }, 5000);
 
     return () => clearInterval(interval);
   }, [id, campaign?.status]);
 
   const failedRecipients = useMemo(() => {
-    return campaign?.recipients.filter(r => r.status === 'failed') || [];
+    return campaign?.recipients.filter((r) => r.status === 'failed') || [];
   }, [campaign?.recipients]);
 
   const openedRecipients = useMemo(() => {
-    return campaign?.recipients.filter(r => (r.openCount && r.openCount > 0) || r.openedAt) || [];
+    return campaign?.recipients.filter((r) => (r.openCount && r.openCount > 0) || r.openedAt) || [];
   }, [campaign?.recipients]);
 
   const deliveredRecipients = useMemo(() => {
-    return campaign?.recipients.filter(r => r.status === 'sent') || [];
+    return campaign?.recipients.filter((r) => r.status === 'sent') || [];
   }, [campaign?.recipients]);
 
   const filteredRecipients = useMemo(() => {
@@ -82,19 +100,20 @@ export function CampaignDetailPage() {
     let list = campaign.recipients;
 
     if (statusFilter === 'failed') {
-      list = list.filter(r => r.status === 'failed');
+      list = list.filter((r) => r.status === 'failed');
     } else if (statusFilter === 'opened') {
-      list = list.filter(r => (r.openCount && r.openCount > 0) || r.openedAt);
+      list = list.filter((r) => (r.openCount && r.openCount > 0) || r.openedAt);
     } else if (statusFilter === 'sent') {
-      list = list.filter(r => r.status === 'sent');
+      list = list.filter((r) => r.status === 'sent');
     }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      list = list.filter(r => 
-        r.email.toLowerCase().includes(q) || 
-        (r.name?.toLowerCase().includes(q)) ||
-        (r.error?.toLowerCase().includes(q))
+      list = list.filter(
+        (r) =>
+          r.email.toLowerCase().includes(q) ||
+          r.name?.toLowerCase().includes(q) ||
+          r.error?.toLowerCase().includes(q)
       );
     }
 
@@ -103,7 +122,7 @@ export function CampaignDetailPage() {
 
   const copyFailedEmails = () => {
     if (failedRecipients.length === 0) return;
-    const emailsText = failedRecipients.map(r => r.email).join('\n');
+    const emailsText = failedRecipients.map((r) => r.email).join('\n');
     navigator.clipboard.writeText(emailsText);
     setCopiedFailed(true);
     toast.success(`Copied ${failedRecipients.length} failed email addresses to clipboard!`);
@@ -113,10 +132,13 @@ export function CampaignDetailPage() {
   const exportFailedCsv = () => {
     if (failedRecipients.length === 0) return;
     const headers = 'email,name,error,status\n';
-    const rows = failedRecipients.map(r => 
-      `"${r.email}","${(r.name || '').replace(/"/g, '""')}","${(r.error || 'Delivery failed').replace(/"/g, '""')}","failed"`
-    ).join('\n');
-    
+    const rows = failedRecipients
+      .map(
+        (r) =>
+          `"${r.email}","${(r.name || '').replace(/"/g, '""')}","${(r.error || 'Delivery failed').replace(/"/g, '""')}","failed"`
+      )
+      .join('\n');
+
     const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -132,14 +154,22 @@ export function CampaignDetailPage() {
       <div className="p-6 space-y-6 animate-fade-in">
         <div className="h-8 w-64 skeleton mb-2" />
         <div className="h-4 w-32 skeleton mb-8" />
-        
+
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i}><CardContent className="p-6"><div className="h-16 skeleton" /></CardContent></Card>
+            <Card key={i}>
+              <CardContent className="p-6">
+                <div className="h-16 skeleton" />
+              </CardContent>
+            </Card>
           ))}
         </div>
-        
-        <Card><CardContent className="h-64 p-6"><div className="h-full skeleton" /></CardContent></Card>
+
+        <Card>
+          <CardContent className="h-64 p-6">
+            <div className="h-full skeleton" />
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -170,14 +200,19 @@ export function CampaignDetailPage() {
     <div className="p-6 space-y-6 animate-fade-in">
       {/* Header */}
       <div>
-        <Link to="/dashboard/campaigns" className="inline-flex items-center text-sm text-slate-500 hover:text-indigo-600 transition-colors mb-4">
+        <Link
+          to="/dashboard/campaigns"
+          className="inline-flex items-center text-sm text-slate-500 hover:text-indigo-600 transition-colors mb-4"
+        >
           <ArrowLeft className="h-4 w-4 mr-1" />
           Back to Campaigns
         </Link>
-        
+
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900 break-words">{campaign.subject}</h1>
+            <h1 className="text-2xl font-semibold text-slate-900 break-words">
+              {campaign.subject}
+            </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
               <StatusBadge status={campaign.status} hasFailures={campaign.failedCount > 0} />
               <span className="flex items-center gap-1">
@@ -185,7 +220,9 @@ export function CampaignDetailPage() {
                 {new Date(campaign.createdAt).toLocaleString()}
               </span>
               <span>•</span>
-              <span>From: <strong>{campaign.senderName}</strong></span>
+              <span>
+                From: <strong>{campaign.senderName}</strong>
+              </span>
             </div>
           </div>
 
@@ -198,7 +235,11 @@ export function CampaignDetailPage() {
                 onClick={copyFailedEmails}
                 className="text-xs font-semibold flex items-center gap-1.5 border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100"
               >
-                {copiedFailed ? <Check className="h-3.5 w-3.5 text-rose-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedFailed ? (
+                  <Check className="h-3.5 w-3.5 text-rose-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
                 Copy Failed Emails ({failedRecipients.length})
               </Button>
               <Button
@@ -218,7 +259,11 @@ export function CampaignDetailPage() {
       {campaign.errorMessage && (
         <Alert variant={campaign.status === 'failed' ? 'error' : 'warning'}>
           <div>
-            <p className="font-semibold">{campaign.status === 'failed' ? 'Campaign failed' : 'Campaign finished with a problem'}</p>
+            <p className="font-semibold">
+              {campaign.status === 'failed'
+                ? 'Campaign failed'
+                : 'Campaign finished with a problem'}
+            </p>
             <p className="text-sm break-words">{campaign.errorMessage}</p>
           </div>
         </Alert>
@@ -228,7 +273,9 @@ export function CampaignDetailPage() {
           {campaign.status === 'scheduled'
             ? `Scheduled${campaign.scheduledAt ? ` for ${new Date(campaign.scheduledAt).toLocaleString()}` : ''} — this page refreshes automatically.`
             : `Sending… ${pendingCount} recipient(s) still pending. This page refreshes every 5 seconds.`}
-          {pollError && <span className="text-amber-700"> Live updates paused ({pollError}); retrying.</span>}
+          {pollError && (
+            <span className="text-amber-700"> Live updates paused ({pollError}); retrying.</span>
+          )}
         </p>
       )}
 
@@ -241,48 +288,72 @@ export function CampaignDetailPage() {
             </div>
             <div>
               <p className="text-sm font-medium text-slate-500">Total Recipients</p>
-              <p className="text-2xl font-bold text-slate-900">{campaign.totalRecipients.toLocaleString()}</p>
+              <p className="text-2xl font-bold text-slate-900">
+                {campaign.totalRecipients.toLocaleString()}
+              </p>
             </div>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardContent className="p-5 flex items-center gap-4">
             <div className="bg-blue-50 p-3 rounded-lg text-blue-600">
               <Send className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500" title="Accepted by the SMTP server. Inbox delivery is not confirmed.">Accepted by SMTP</p>
-              <p className="text-2xl font-bold text-slate-900">{campaign.sentCount.toLocaleString()}</p>
+              <p
+                className="text-sm font-medium text-slate-500"
+                title="Accepted by the SMTP server. Inbox delivery is not confirmed."
+              >
+                Accepted by SMTP
+              </p>
+              <p className="text-2xl font-bold text-slate-900">
+                {campaign.sentCount.toLocaleString()}
+              </p>
             </div>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardContent className="p-5 flex items-center gap-4">
             <div className="bg-green-50 p-3 rounded-lg text-green-600">
               <Eye className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500" title="Recipients who loaded the tracking image at least once. Image blocking and privacy proxies make this an estimate.">Unique Opens (est.)</p>
+              <p
+                className="text-sm font-medium text-slate-500"
+                title="Recipients who loaded the tracking image at least once. Image blocking and privacy proxies make this an estimate."
+              >
+                Unique Opens (est.)
+              </p>
               <p className="text-2xl font-bold text-slate-900">
                 {(campaign.uniqueOpens ?? 0).toLocaleString()}
                 {campaign.openRate !== null && campaign.openRate !== undefined && (
-                  <span className="ml-1.5 text-sm font-medium text-slate-500">{campaign.openRate}% of sent</span>
+                  <span className="ml-1.5 text-sm font-medium text-slate-500">
+                    {campaign.openRate}% of sent
+                  </span>
                 )}
               </p>
             </div>
           </CardContent>
         </Card>
-        
+
         <Card className={hasFailures ? 'border-rose-200 bg-rose-50/20' : ''}>
           <CardContent className="p-5 flex items-center gap-4">
-            <div className={hasFailures ? 'bg-rose-100 p-3 rounded-lg text-rose-600' : 'bg-slate-100 p-3 rounded-lg text-slate-500'}>
+            <div
+              className={
+                hasFailures
+                  ? 'bg-rose-100 p-3 rounded-lg text-rose-600'
+                  : 'bg-slate-100 p-3 rounded-lg text-slate-500'
+              }
+            >
               <XCircle className="h-6 w-6" />
             </div>
             <div>
               <p className="text-sm font-medium text-slate-500">Failed</p>
-              <p className={`text-2xl font-bold ${hasFailures ? 'text-rose-600' : 'text-slate-900'}`}>
+              <p
+                className={`text-2xl font-bold ${hasFailures ? 'text-rose-600' : 'text-slate-900'}`}
+              >
                 {campaign.failedCount.toLocaleString()}
               </p>
             </div>
@@ -303,7 +374,8 @@ export function CampaignDetailPage() {
                   Failed Recipients ({failedRecipients.length})
                 </CardTitle>
                 <p className="text-xs text-rose-700 mt-0.5">
-                  These addresses were rejected by the SMTP server or could not be attempted. The reason is shown for each one.
+                  These addresses were rejected by the SMTP server or could not be attempted. The
+                  reason is shown for each one.
                 </p>
               </div>
             </div>
@@ -314,7 +386,11 @@ export function CampaignDetailPage() {
                 onClick={copyFailedEmails}
                 className="bg-white border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 shadow-xs"
               >
-                {copiedFailed ? <Check className="h-3.5 w-3.5 text-rose-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedFailed ? (
+                  <Check className="h-3.5 w-3.5 text-rose-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
                 Copy Failed Emails
               </Button>
               <Button
@@ -331,12 +407,19 @@ export function CampaignDetailPage() {
           <CardContent className="p-0 max-h-[280px] overflow-y-auto">
             <div className="divide-y divide-rose-100">
               {failedRecipients.map((recipient) => (
-                <div key={recipient.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-rose-50/50 transition-colors">
+                <div
+                  key={recipient.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-rose-50/50 transition-colors"
+                >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-slate-900">{recipient.email}</span>
+                      <span className="font-semibold text-sm text-slate-900">
+                        {recipient.email}
+                      </span>
                       {recipient.name && (
-                        <span className="text-xs text-slate-500 font-medium">({recipient.name})</span>
+                        <span className="text-xs text-slate-500 font-medium">
+                          ({recipient.name})
+                        </span>
                       )}
                     </div>
                     <p className="text-xs text-rose-700 font-mono bg-rose-100/60 px-2 py-0.5 rounded inline-block">
@@ -368,7 +451,9 @@ export function CampaignDetailPage() {
             <CardHeader className="border-b border-slate-100 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-base">Recipients List</CardTitle>
-                <p className="text-xs text-slate-500 mt-0.5">All contact dispatch statuses for this campaign</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  All contact dispatch statuses for this campaign
+                </p>
               </div>
 
               <FilterTabs
@@ -380,7 +465,14 @@ export function CampaignDetailPage() {
                   { value: 'sent', label: 'Sent', count: deliveredRecipients.length },
                   { value: 'opened', label: 'Opened', count: openedRecipients.length },
                   ...(failedRecipients.length > 0
-                    ? [{ value: 'failed' as const, label: 'Failed', count: failedRecipients.length, tone: 'danger' as const }]
+                    ? [
+                        {
+                          value: 'failed' as const,
+                          label: 'Failed',
+                          count: failedRecipients.length,
+                          tone: 'danger' as const,
+                        },
+                      ]
                     : []),
                 ]}
               />
@@ -405,51 +497,78 @@ export function CampaignDetailPage() {
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-white/95 backdrop-blur z-10 border-b border-slate-100 shadow-xs">
                   <tr className="text-left text-slate-500 text-xs uppercase tracking-wider">
-                    <th scope="col" className="px-6 py-3 font-semibold">Email</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Name</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Status / Details</th>
+                    <th scope="col" className="px-6 py-3 font-semibold">
+                      Email
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Name
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Status / Details
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRecipients.map((recipient) => {
-                    const isOpened = (recipient.openCount && recipient.openCount > 0) || recipient.openedAt;
+                    const isOpened =
+                      (recipient.openCount && recipient.openCount > 0) || recipient.openedAt;
                     return (
-                      <tr key={recipient.id} className={`hover:bg-slate-50 transition-colors ${recipient.status === 'failed' ? 'bg-rose-50/30' : ''}`}>
-                        <td className="px-6 py-3 font-medium text-slate-900 break-all">{recipient.email}</td>
+                      <tr
+                        key={recipient.id}
+                        className={`hover:bg-slate-50 transition-colors ${recipient.status === 'failed' ? 'bg-rose-50/30' : ''}`}
+                      >
+                        <td className="px-6 py-3 font-medium text-slate-900 break-all">
+                          {recipient.email}
+                        </td>
                         <td className="px-4 py-3 text-slate-600">{recipient.name || '—'}</td>
                         <td className="px-4 py-3">
                           {isOpened ? (
-                            <span className="badge badge-green" title="Opened (tracking pixel — estimate)">
-                              Opened{recipient.openCount && recipient.openCount > 1 ? ` · ${recipient.openCount}×` : ''}
+                            <span
+                              className="badge badge-green"
+                              title="Opened (tracking pixel — estimate)"
+                            >
+                              Opened
+                              {recipient.openCount && recipient.openCount > 1
+                                ? ` · ${recipient.openCount}×`
+                                : ''}
                             </span>
                           ) : recipient.status === 'sent' ? (
                             <div className="flex items-center gap-2">
-                              <StatusBadge kind="email-recipient" status="sent" title="Accepted by the SMTP server" />
+                              <StatusBadge
+                                kind="email-recipient"
+                                status="sent"
+                                title="Accepted by the SMTP server"
+                              />
                               {import.meta.env.DEV && (
-                              <button
-                                onClick={() => {
-                                  void (async () => {
-                                    try {
-                                      await fetch(`${apiClient.defaults.baseURL}/tracking/open/${campaign.id}/${recipient.id}.gif`);
-                                      toast.success('Open pixel recorded!');
-                                      setCampaign(await fetchCampaign(campaign.id));
-                                    } catch {
-                                      toast.error('Failed to trigger pixel.');
-                                    }
-                                  })();
-                                }}
-                                className="text-[11px] text-indigo-600 hover:underline font-medium"
-                                title="Development only: records a real open event for this recipient"
-                              >
-                                [Test Open]
-                              </button>
+                                <button
+                                  onClick={() => {
+                                    void (async () => {
+                                      try {
+                                        await fetch(
+                                          `${apiClient.defaults.baseURL}/tracking/open/${campaign.id}/${recipient.id}.gif`
+                                        );
+                                        toast.success('Open pixel recorded!');
+                                        setCampaign(await fetchCampaign(campaign.id));
+                                      } catch {
+                                        toast.error('Failed to trigger pixel.');
+                                      }
+                                    })();
+                                  }}
+                                  className="text-[11px] text-indigo-600 hover:underline font-medium"
+                                  title="Development only: records a real open event for this recipient"
+                                >
+                                  [Test Open]
+                                </button>
                               )}
                             </div>
                           ) : recipient.status === 'failed' ? (
                             <div className="space-y-1">
                               <StatusBadge kind="email-recipient" status="failed" />
                               {recipient.error && (
-                                <p className="text-xs text-rose-700 max-w-md line-clamp-2 break-words" title={recipient.error}>
+                                <p
+                                  className="text-xs text-rose-700 max-w-md line-clamp-2 break-words"
+                                  title={recipient.error}
+                                >
                                   {recipient.error}
                                 </p>
                               )}
@@ -481,7 +600,11 @@ export function CampaignDetailPage() {
               <CardTitle className="text-sm">Email Content Preview</CardTitle>
             </CardHeader>
             <CardContent className="p-4 text-sm max-h-[400px] overflow-auto">
-              <div dangerouslySetInnerHTML={{ __html: campaign.body || '<p class="text-slate-400 italic">No content available.</p>' }} className="prose prose-sm max-w-none text-slate-700" />
+              {campaign.body ? (
+                <EmailPreview html={campaign.body} className="h-[360px]" />
+              ) : (
+                <p className="text-slate-400 italic">No content available.</p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -489,4 +612,3 @@ export function CampaignDetailPage() {
     </div>
   );
 }
-
