@@ -68,7 +68,8 @@ export function applySecurityMiddleware(app: Application): void {
       hidePoweredBy: true,
 
       // Cross-Origin policies
-      crossOriginEmbedderPolicy: isProduction,
+      // COEP stays off: it blocks externally hosted images (logos etc.) in the email preview
+      crossOriginEmbedderPolicy: false,
       crossOriginOpenerPolicy: isProduction ? { policy: 'same-origin' } : false,
       crossOriginResourcePolicy: isProduction ? { policy: 'same-origin' } : false,
     })

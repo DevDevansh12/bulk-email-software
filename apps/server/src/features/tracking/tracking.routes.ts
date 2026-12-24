@@ -11,8 +11,10 @@
  * Rate limiting is permissive to avoid blocking legitimate email opens/clicks.
  */
 import { Router, type Request, type Response } from 'express';
-import { TRANSPARENT_GIF_BUFFER, recordOpen, recordClick } from './tracking.service.js';
+
 import { trackingRateLimiter } from '../../middleware/rate-limiters.middleware.js';
+
+import { TRANSPARENT_GIF_BUFFER, recordOpen, recordClick } from './tracking.service.js';
 
 const router = Router();
 
@@ -23,12 +25,14 @@ router.use(trackingRateLimiter);
 router.get('/open/:campaignId/:recipientId.gif', (req: Request, res: Response) => {
   const campaignId = req.params['campaignId'] as string;
   const recipientId = req.params['recipientId'] as string;
-  
+
   if (campaignId && recipientId) {
     void recordOpen(campaignId, recipientId);
   }
 
   res.setHeader('Content-Type', 'image/gif');
+  // Loaded from inside webmail pages, so it must not inherit the app-wide same-origin policy
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
