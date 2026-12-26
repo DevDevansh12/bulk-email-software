@@ -74,6 +74,17 @@ export const env = cleanEnv(process.env, {
 
   // ── Cron Jobs ─────────────────────────────────────────────────────────────
   CRON_SECRET: str({ default: '' }),
+  /**
+   * Send scheduled campaigns from this server. Off in development by default: a local
+   * server sharing the live database would send real campaigns with localhost links.
+   */
+  ENABLE_SCHEDULER: bool({ default: true, devDefault: false }),
+
+  // ── Auto Leads (from sales.bulkflow.in) ───────────────────────────────────
+  /** Same value as BULKFLOW_SYNC_SECRET on sales.bulkflow.in, 32+ characters. Empty = feature off. */
+  LEADS_SYNC_SECRET: str({ default: '' }),
+  /** Login email of the BulkFlow account that receives the leads. */
+  LEADS_ACCOUNT_EMAIL: str({ default: '' }),
 });
 
 export type Env = typeof env;

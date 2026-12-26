@@ -28,6 +28,7 @@ import { emailService, isSystemSmtpConfigured } from '../../lib/email.service.js
 import { escapeHtml } from '../../lib/html-escape.js';
 import { logger } from '../../lib/logger.js';
 import { readSpreadsheet } from '../../lib/spreadsheet.js';
+import { unsubscribedAmong } from '../leads/unsubscribe.service.js';
 import { classifySmtpError } from '../smtp/smtp-errors.js';
 import { selectSmtpProvider } from '../smtp/smtp-provider.js';
 import {
@@ -37,12 +38,19 @@ import {
 } from '../smtp/smtp.service.js';
 
 import { renderEmailHtml } from './email-html.js';
+import { interruptedAction } from './interrupted.js';
 import { buildEmailRecipients, type BuiltRecipient } from './recipient-list.js';
 
 const BATCH_SIZE = 10; // emails per batch
 const BATCH_DELAY_MS = 500; // ms between batches — be nice to SMTP servers
 const RECIPIENT_PAGE_SIZE = 500; // stays below PostgREST's default 1000-row response cap
 const INSERT_CHUNK = 500;
+const MAX_ACTIVE_CAMPAIGNS = 2; // scheduled campaigns at once; mail servers limit connections per account
+/** Stored in `error` of a pending recipient while its email is being sent */
+const IN_FLIGHT = 'Sending…';
+
+/** Campaigns this process is sending right now */
+const activeCampaigns = new Set<string>();
 
 export interface CampaignPayload {
   subject: string;
@@ -404,6 +412,12 @@ export function replaceVariables(
   });
 }
 
+/** Available as {{unsubscribe_url}} in any campaign body. */
+function unsubscribeUrl(campaignId: string, recipientId: string): string {
+  const serverUrl = env.SERVER_URL || `http://localhost:${env.PORT}`;
+  return `${serverUrl}/api/${env.API_VERSION}/tracking/unsubscribe/${campaignId}/${recipientId}`;
+}
+
 function buildHtml(
   body: string,
   mergeData: Record<string, string>,
@@ -421,6 +435,12 @@ function buildHtml(
     `${trackingBase}/click/${campaignId}/${recipientId}`,
     `${trackingBase}/open/${campaignId}/${recipientId}.gif`
   );
+}
+
+class UnsubscribedError extends Error {
+  constructor() {
+    super('Not sent: this address unsubscribed');
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -550,6 +570,26 @@ async function finalizeCampaign(
 }
 
 /**
+ * Reserve recipients right before sending. Each row can be claimed only once, so
+ * two processes (or a resumed campaign) can never email the same person twice.
+ */
+async function claimRecipients(batch: PendingRecipientRow[]): Promise<PendingRecipientRow[]> {
+  const { data, error } = await supabaseAdmin
+    .from('campaign_recipients')
+    .update({ error: IN_FLIGHT })
+    .in(
+      'id',
+      batch.map((r) => r.id)
+    )
+    .eq('status', 'pending')
+    .is('error', null)
+    .select('id');
+  if (error) throw new Error(`Could not reserve recipients: ${error.message}`);
+  const claimed = new Set((data ?? []).map((r) => r.id as string));
+  return batch.filter((r) => claimed.has(r.id));
+}
+
+/**
  * Send a campaign without SSE — used for immediate sends (fire-and-forget)
  * and by the cron job for scheduled campaigns. All progress goes to the database.
  */
@@ -557,6 +597,18 @@ export async function sendCampaignHeadless(
   campaignId: string,
   userId: string
 ): Promise<CronProcessResult> {
+  if (activeCampaigns.has(campaignId)) {
+    return { campaignId, userId, subject: '', total: 0, sent: 0, failed: 0 };
+  }
+  activeCampaigns.add(campaignId);
+  try {
+    return await sendLockedCampaign(campaignId, userId);
+  } finally {
+    activeCampaigns.delete(campaignId);
+  }
+}
+
+async function sendLockedCampaign(campaignId: string, userId: string): Promise<CronProcessResult> {
   // Lock atomically — prevents double-processing by cron + immediate trigger.
   // Only 'scheduled' is claimable: 'pending' means the recipient list is still being written.
   const { data: locked, error: lockErr } = await supabaseAdmin
@@ -629,10 +681,14 @@ export async function sendCampaignHeadless(
       const page = await fetchPendingRecipients(campaignId, lastId);
       if (page.length === 0) break;
       lastId = page[page.length - 1]!.id;
+      const optedOut = await unsubscribedAmong(
+        userId,
+        page.map((r) => r.email)
+      );
 
       for (let i = 0; i < page.length; i += BATCH_SIZE) {
         if (abortReason) break pages;
-        const batch = page.slice(i, i + BATCH_SIZE);
+        const batch = await claimRecipients(page.slice(i, i + BATCH_SIZE));
 
         await Promise.allSettled(
           batch.map(async (recipient) => {
@@ -642,8 +698,13 @@ export async function sendCampaignHeadless(
               ...(recipient.name ? { name: recipient.name } : {}),
             };
             let update: Record<string, unknown>;
+            const optOutUrl = unsubscribeUrl(campaignId, recipient.id);
+            mergeData['unsubscribe_url'] = optOutUrl;
 
             try {
+              if (optedOut.has(recipient.email.trim().toLowerCase())) {
+                throw new UnsubscribedError();
+              }
               await sendMailWithRetry(sender.transporter, {
                 // The campaign's From Name wins; the SMTP profile's name is the fallback
                 from: {
@@ -654,12 +715,27 @@ export async function sendCampaignHeadless(
                 subject: replaceVariables(payload.subject, mergeData, { escape: false }),
                 html: buildHtml(payload.body, mergeData, campaignId, recipient.id),
                 attachments: payload.attachments,
+                // One-click unsubscribe button in Gmail, Yahoo and Outlook (RFC 8058)
+                ...(payload.body.includes('{{unsubscribe_url}}') && {
+                  headers: {
+                    'List-Unsubscribe': `<${optOutUrl}>`,
+                    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                  },
+                }),
               });
               sent++;
               update = { status: 'sent', sent_at: new Date().toISOString(), error: null };
             } catch (err) {
               failed++;
-              const info = classifySmtpError(err);
+              const info =
+                err instanceof UnsubscribedError
+                  ? {
+                      message: err.message,
+                      category: 'unsubscribed',
+                      code: undefined,
+                      responseCode: undefined,
+                    }
+                  : classifySmtpError(err);
               update = { status: 'failed', error: info.message };
               log.warn(
                 {
@@ -716,17 +792,78 @@ export async function sendCampaignHeadless(
 }
 
 /**
- * Find all campaigns due for sending (status='scheduled', scheduled_at <= now())
- * and send each one headlessly. Called by the cron route every minute.
- *
- * Returns a summary so the cron endpoint can log and respond with meaningful data.
+ * Put campaigns left in 'sending' by a stopped server back in the queue, or
+ * close them when they stopped too long ago (see interruptedAction).
  */
-export async function processScheduledCampaigns(): Promise<{
-  processed: number;
-  results: CronProcessResult[];
-}> {
-  // Fetch all due scheduled campaigns (use service role — bypasses RLS)
-  const { data: dueCampaigns, error } = await supabaseAdmin
+async function recoverInterruptedCampaigns(): Promise<void> {
+  const { data, error } = await supabaseAdmin
+    .from('campaigns')
+    .select('id, started_at')
+    .eq('status', 'sending');
+  if (error) {
+    logger.error({ dbError: error.message }, 'Scheduler: failed to look for interrupted campaigns');
+    return;
+  }
+
+  for (const c of data ?? []) {
+    if (activeCampaigns.has(c.id) || !c.started_at) continue;
+    const { data: last, error: lastErr } = await supabaseAdmin
+      .from('campaign_recipients')
+      .select('sent_at')
+      .eq('campaign_id', c.id)
+      .not('sent_at', 'is', null)
+      .order('sent_at', { ascending: false })
+      .limit(1);
+    if (lastErr) continue; // unknown progress: look again on the next run
+
+    const lastActivity = Math.max(
+      Date.parse(c.started_at),
+      Date.parse(last?.[0]?.sent_at ?? c.started_at)
+    );
+    const action = interruptedAction(lastActivity, Date.now());
+    if (action === 'wait') continue;
+
+    // Handed to the mail server when the process stopped: may have arrived, so never retried
+    const { error: unknownErr } = await supabaseAdmin
+      .from('campaign_recipients')
+      .update({
+        status: 'failed',
+        error:
+          'Result unknown: the server stopped while sending this email. Not retried, to avoid sending it twice.',
+      })
+      .eq('campaign_id', c.id)
+      .eq('status', 'pending')
+      .eq('error', IN_FLIGHT);
+    if (unknownErr) continue;
+
+    logger.warn({ campaignId: c.id, action }, 'Scheduler: found an interrupted campaign');
+    if (action === 'resume') {
+      const { error: queueErr } = await supabaseAdmin
+        .from('campaigns')
+        .update({ status: 'scheduled' })
+        .eq('id', c.id)
+        .eq('status', 'sending')
+        .eq('started_at', c.started_at); // no-op if another process resumed it first
+      if (queueErr)
+        logger.error({ dbError: queueErr.message, campaignId: c.id }, 'Failed to resume campaign');
+    } else {
+      const reason =
+        'Sending was interrupted because the server stopped. The remaining recipients were not emailed.';
+      await failPendingRecipients(c.id, reason);
+      await finalizeCampaign(c.id, { sent: 0, failed: 0 }, reason);
+    }
+  }
+}
+
+/**
+ * Start every campaign whose time has come, up to MAX_ACTIVE_CAMPAIGNS at once.
+ * Called by the in-process timer and by the cron route. Returns as soon as the
+ * campaigns are started: sending takes minutes, and cron services give up after ~30s.
+ */
+export async function processScheduledCampaigns(): Promise<{ due: number; started: string[] }> {
+  await recoverInterruptedCampaigns();
+
+  const { data, error } = await supabaseAdmin
     .from('campaigns')
     .select('id, user_id')
     .eq('status', 'scheduled')
@@ -734,22 +871,19 @@ export async function processScheduledCampaigns(): Promise<{
     .order('scheduled_at', { ascending: true });
 
   if (error) {
-    logger.error({ dbError: error.message }, 'Cron: failed to fetch scheduled campaigns');
+    logger.error({ dbError: error.message }, 'Scheduler: failed to fetch scheduled campaigns');
     throw createError.internal('Failed to query scheduled campaigns');
   }
 
-  if (!dueCampaigns || dueCampaigns.length === 0) {
-    return { processed: 0, results: [] };
+  const due = (data ?? []).filter((c) => !activeCampaigns.has(c.id));
+  const started: string[] = [];
+  for (const c of due) {
+    if (activeCampaigns.size >= MAX_ACTIVE_CAMPAIGNS) break; // the rest start on a later run
+    started.push(c.id);
+    sendCampaignHeadless(c.id, c.user_id).catch((err: unknown) => {
+      logger.error({ err, campaignId: c.id }, 'Scheduled send failed unexpectedly');
+    });
   }
-
-  logger.info({ count: dueCampaigns.length }, 'Cron: processing scheduled campaigns');
-
-  const results: CronProcessResult[] = [];
-  for (const campaign of dueCampaigns) {
-    // sendCampaignHeadless records its own failures; an empty subject means another worker held the lock
-    const result = await sendCampaignHeadless(campaign.id, campaign.user_id);
-    if (result.subject) results.push(result);
-  }
-
-  return { processed: results.length, results };
+  if (due.length) logger.info({ due: due.length, started }, 'Scheduler: campaigns due');
+  return { due: due.length, started };
 }

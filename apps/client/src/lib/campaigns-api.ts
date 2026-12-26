@@ -1,7 +1,7 @@
-import type { 
-  DashboardStats, 
-  CampaignSummary, 
-  CampaignDetail, 
+import type {
+  DashboardStats,
+  CampaignSummary,
+  CampaignDetail,
   ParsePreviewResponse,
   CampaignCreateResult,
 } from '@saas/shared';
@@ -19,40 +19,60 @@ const getAuthHeaders = () => {
 
 export async function fetchDashboardStats(): Promise<DashboardStats> {
   const headers = getAuthHeaders();
-  const response = await apiClient.get<{ success: boolean; data: DashboardStats }>('/campaigns/stats', { headers });
+  const response = await apiClient.get<{ success: boolean; data: DashboardStats }>(
+    '/campaigns/stats',
+    { headers }
+  );
   return response.data.data;
 }
 
-export async function fetchCampaigns(page: number = 1, limit: number = 10): Promise<{ campaigns: CampaignSummary[], total: number }> {
+export async function fetchCampaigns(
+  page: number = 1,
+  limit: number = 10
+): Promise<{ campaigns: CampaignSummary[]; total: number }> {
   const headers = getAuthHeaders();
-  const response = await apiClient.get<{ success: boolean; data: CampaignSummary[]; meta: { pagination: { total: number } } }>('/campaigns', { 
+  const response = await apiClient.get<{
+    success: boolean;
+    data: CampaignSummary[];
+    meta: { pagination: { total: number } };
+  }>('/campaigns', {
     headers,
-    params: { page, limit }
+    params: { page, limit },
   });
   return { campaigns: response.data.data, total: response.data.meta.pagination.total };
 }
 
 export async function fetchCampaign(id: string): Promise<CampaignDetail> {
-  const headers = await getAuthHeaders();
-  const response = await apiClient.get<{ success: boolean; data: CampaignDetail }>(`/campaigns/${id}`, { headers });
+  const headers = getAuthHeaders();
+  const response = await apiClient.get<{ success: boolean; data: CampaignDetail }>(
+    `/campaigns/${id}`,
+    { headers }
+  );
   return response.data.data;
 }
 
 export async function parseFilePreview(file: File): Promise<ParsePreviewResponse> {
-  const headers = await getAuthHeaders();
+  const headers = getAuthHeaders();
   const formData = new FormData();
   formData.append('csv', file);
-  
-  const response = await apiClient.post<{ success: boolean; data: ParsePreviewResponse }>('/campaigns/parse-preview', formData, {
-    headers: {
-      ...headers,
-      'Content-Type': 'multipart/form-data',
-    },
-    timeout: 60_000, // 60s for large file uploads
-  });
-  
+
+  const response = await apiClient.post<{ success: boolean; data: ParsePreviewResponse }>(
+    '/campaigns/parse-preview',
+    formData,
+    {
+      headers: {
+        ...headers,
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 60_000, // 60s for large file uploads
+    }
+  );
+
   return response.data.data;
 }
+
+/** A slow upload must not look failed: the user would create the same campaign twice. */
+const CAMPAIGN_UPLOAD_TIMEOUT_MS = 120_000;
 
 /** Returned by both /send and /schedule — includes what the server skipped. */
 export type ScheduleResult = CampaignCreateResult & { scheduledAt: string };
@@ -67,8 +87,8 @@ export async function scheduleCampaign(
   payload: { subject: string; fromName: string; body: string; scheduledAt: string },
   attachments?: File[]
 ): Promise<ScheduleResult> {
-  const authHeaders = await getAuthHeaders();
-  
+  const authHeaders = getAuthHeaders();
+
   const formData = new FormData();
   formData.append('csv', file);
   formData.append('subject', payload.subject);
@@ -76,13 +96,14 @@ export async function scheduleCampaign(
   formData.append('body', payload.body);
   formData.append('scheduledAt', payload.scheduledAt);
   if (attachments) {
-    attachments.forEach(att => formData.append('attachments', att));
+    attachments.forEach((att) => formData.append('attachments', att));
   }
 
   const response = await apiClient.post<{ success: boolean; data: ScheduleResult }>(
     '/campaigns/schedule',
     formData,
     {
+      timeout: CAMPAIGN_UPLOAD_TIMEOUT_MS,
       headers: {
         ...authHeaders,
         'Content-Type': 'multipart/form-data',
@@ -104,7 +125,7 @@ export async function sendCampaignNow(
   payload: { subject: string; fromName: string; body: string },
   attachments?: File[]
 ): Promise<SendNowResult> {
-  const authHeaders = await getAuthHeaders();
+  const authHeaders = getAuthHeaders();
 
   const formData = new FormData();
   formData.append('csv', file);
@@ -112,13 +133,14 @@ export async function sendCampaignNow(
   formData.append('fromName', payload.fromName);
   formData.append('body', payload.body);
   if (attachments) {
-    attachments.forEach(att => formData.append('attachments', att));
+    attachments.forEach((att) => formData.append('attachments', att));
   }
 
   const response = await apiClient.post<{ success: boolean; data: SendNowResult }>(
     '/campaigns/send',
     formData,
     {
+      timeout: CAMPAIGN_UPLOAD_TIMEOUT_MS,
       headers: {
         ...authHeaders,
         'Content-Type': 'multipart/form-data',

@@ -14,6 +14,7 @@ import { analyticsRouter } from '../features/analytics/analytics.routes.js';
 import { audiencesRouter } from '../features/audiences/audiences.routes.js';
 import { authRouter } from '../features/auth/auth.routes.js';
 import { campaignsRouter } from '../features/campaigns/campaigns.routes.js';
+import { leadsRouter } from '../features/leads/leads.routes.js';
 import { smtpRouter } from '../features/smtp/smtp.routes.js';
 import { templatesRouter } from '../features/templates/templates.routes.js';
 import { trackingRouter } from '../features/tracking/tracking.routes.js';
@@ -47,4 +48,5 @@ export function registerRoutes(app: Application): void {
   app.use(`${base}/smtp`, smtpRouter);
   app.use(`${base}/ai`, aiRouter);
   app.use(`${base}/templates`, templatesRouter);
+  app.use(`${base}/leads`, leadsRouter);
 }

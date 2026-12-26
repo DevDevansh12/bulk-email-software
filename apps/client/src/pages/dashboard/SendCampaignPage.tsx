@@ -46,6 +46,11 @@ import { fetchTemplates } from '@/lib/templates-api';
 
 import 'react-quill/dist/quill.snow.css';
 
+/** datetime-local inputs use local time; toISOString() would be off by the UTC offset */
+function toLocalInputValue(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 // Configure Quill to use inline style attributes instead of class names for email HTML compatibility
 const Quill = ReactQuill.Quill;
 const AlignStyle = Quill.import('attributors/style/align');
@@ -1611,7 +1616,7 @@ export function SendCampaignPage() {
                     <input
                       type="datetime-local"
                       value={scheduledAt}
-                      min={new Date(Date.now() + 60_000).toISOString().slice(0, 16)}
+                      min={toLocalInputValue(new Date(Date.now() + 60_000))}
                       onChange={(e) => setScheduledAt(e.target.value)}
                       className="h-9 rounded-md border border-slate-200 px-3 text-sm text-slate-800 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                     />

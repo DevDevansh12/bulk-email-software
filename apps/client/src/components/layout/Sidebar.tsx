@@ -1,4 +1,3 @@
-import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Send,
@@ -13,12 +12,15 @@ import {
   FileText,
   X,
   Sparkles,
+  UserPlus,
 } from 'lucide-react';
-import { cn } from '@/lib/cn';
-import { useAuthStore } from '@/features/auth/auth.store';
-import { toast } from '@/components/ui/Toast';
-import { Logo } from '@/components/ui/Logo';
 import { useState } from 'react';
+import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+
+import { Logo } from '@/components/ui/Logo';
+import { toast } from '@/components/ui/Toast';
+import { useAuthStore } from '@/features/auth/auth.store';
+import { cn } from '@/lib/cn';
 
 const navGroups = [
   {
@@ -27,6 +29,7 @@ const navGroups = [
       { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
       { label: 'Analytics', to: '/dashboard/analytics', icon: BarChart2 },
       { label: 'Audiences', to: '/dashboard/audiences', icon: Users },
+      { label: 'Auto Leads', to: '/dashboard/leads', icon: UserPlus },
     ],
   },
   {
@@ -48,9 +51,7 @@ const navGroups = [
   },
   {
     title: 'ACCOUNT',
-    items: [
-      { label: 'Settings & SMTP', to: '/dashboard/settings', icon: Settings },
-    ],
+    items: [{ label: 'Settings & SMTP', to: '/dashboard/settings', icon: Settings }],
   },
 ];
 
@@ -76,7 +77,11 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       return (
         pathname === '/dashboard/campaigns' ||
         (pathname.startsWith('/dashboard/campaigns/') &&
-          !['/dashboard/campaigns/send', '/dashboard/campaigns/templates', '/dashboard/campaigns/variables'].includes(pathname))
+          ![
+            '/dashboard/campaigns/send',
+            '/dashboard/campaigns/templates',
+            '/dashboard/campaigns/variables',
+          ].includes(pathname))
       );
     }
     if (to === '/dashboard/whatsapp') {
@@ -99,10 +104,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     if (onClose) onClose();
   };
 
-  const initials = [user?.firstName?.[0], user?.lastName?.[0]]
-    .filter(Boolean)
-    .join('')
-    .toUpperCase() || '?';
+  const initials =
+    [user?.firstName?.[0], user?.lastName?.[0]].filter(Boolean).join('').toUpperCase() || '?';
 
   return (
     <>
@@ -123,9 +126,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       >
         {/* Branding Logo Header */}
         <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
-          <Logo 
-            variant="full" 
-            size="md" 
+          <Logo
+            variant="full"
+            size="md"
             onClick={() => {
               navigate('/dashboard');
               handleNavClick();
@@ -167,7 +170,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                           <Icon
                             className={cn(
                               'h-4 w-4 shrink-0 transition-transform group-hover:scale-110',
-                              active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-600'
+                              active
+                                ? 'text-indigo-600'
+                                : 'text-slate-400 group-hover:text-slate-600'
                             )}
                           />
                           <span>{label}</span>
@@ -232,7 +237,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                 Settings & Configuration
               </NavLink>
               <button
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
                 className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100"
               >
                 <LogOut className="h-3.5 w-3.5 text-rose-500" />

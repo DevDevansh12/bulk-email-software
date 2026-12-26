@@ -6,9 +6,10 @@
  *   - RequireAuth  → wraps the entire /dashboard subtree
  *   - RedirectIfAuth → wraps all /auth/* pages so logged-in users go to /dashboard
  */
-import { Routes, Route } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { lazy, Suspense } from 'react';
+import { Routes, Route } from 'react-router-dom';
+
 import { RequireAuth, RedirectIfAuth } from './guards.js';
 
 // ── Layouts ───────────────────────────────────────────────────────────────────
@@ -17,9 +18,7 @@ const DashboardLayout = lazy(() =>
 );
 
 // ── Public pages ──────────────────────────────────────────────────────────────
-const HomePage = lazy(() =>
-  import('@/pages/HomePage.js').then((m) => ({ default: m.HomePage }))
-);
+const HomePage = lazy(() => import('@/pages/HomePage.js').then((m) => ({ default: m.HomePage })));
 const NotFoundPage = lazy(() =>
   import('@/pages/NotFoundPage.js').then((m) => ({ default: m.NotFoundPage }))
 );
@@ -54,6 +53,9 @@ const CampaignDetailPage = lazy(() =>
 const AudiencesPage = lazy(() =>
   import('@/pages/dashboard/AudiencesPage.js').then((m) => ({ default: m.AudiencesPage }))
 );
+const AutoLeadsPage = lazy(() =>
+  import('@/pages/dashboard/AutoLeadsPage.js').then((m) => ({ default: m.AutoLeadsPage }))
+);
 const AnalyticsPage = lazy(() =>
   import('@/pages/dashboard/AnalyticsPage.js').then((m) => ({ default: m.AnalyticsPage }))
 );
@@ -61,16 +63,24 @@ const SettingsPage = lazy(() =>
   import('@/pages/dashboard/SettingsPage.js').then((m) => ({ default: m.SettingsPage }))
 );
 const WhatsAppCampaignsPage = lazy(() =>
-  import('@/pages/dashboard/whatsapp/WhatsAppCampaignsPage.js').then((m) => ({ default: m.WhatsAppCampaignsPage }))
+  import('@/pages/dashboard/whatsapp/WhatsAppCampaignsPage.js').then((m) => ({
+    default: m.WhatsAppCampaignsPage,
+  }))
 );
 const SendWhatsAppCampaignPage = lazy(() =>
-  import('@/pages/dashboard/whatsapp/SendWhatsAppCampaignPage.js').then((m) => ({ default: m.SendWhatsAppCampaignPage }))
+  import('@/pages/dashboard/whatsapp/SendWhatsAppCampaignPage.js').then((m) => ({
+    default: m.SendWhatsAppCampaignPage,
+  }))
 );
 const WhatsAppCampaignDetailPage = lazy(() =>
-  import('@/pages/dashboard/whatsapp/WhatsAppCampaignDetailPage.js').then((m) => ({ default: m.WhatsAppCampaignDetailPage }))
+  import('@/pages/dashboard/whatsapp/WhatsAppCampaignDetailPage.js').then((m) => ({
+    default: m.WhatsAppCampaignDetailPage,
+  }))
 );
 const WhatsAppTemplatesPage = lazy(() =>
-  import('@/pages/dashboard/whatsapp/WhatsAppTemplatesPage.js').then((m) => ({ default: m.WhatsAppTemplatesPage }))
+  import('@/pages/dashboard/whatsapp/WhatsAppTemplatesPage.js').then((m) => ({
+    default: m.WhatsAppTemplatesPage,
+  }))
 );
 const EmailTemplatesPage = lazy(() =>
   import('@/pages/dashboard/EmailTemplatesPage.js').then((m) => ({ default: m.EmailTemplatesPage }))
@@ -142,6 +152,7 @@ export function AppRoutes() {
           <Route path="whatsapp/templates" element={<WhatsAppTemplatesPage />} />
           <Route path="whatsapp/campaigns/:id" element={<WhatsAppCampaignDetailPage />} />
           <Route path="audiences" element={<AudiencesPage />} />
+          <Route path="leads" element={<AutoLeadsPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

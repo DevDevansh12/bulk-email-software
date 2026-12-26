@@ -12,19 +12,21 @@
  * FLOW (every minute via cron-job.org):
  *   1. cron-job.org hits POST /api/v1/cron/process with X-Cron-Secret
  *   2. We query campaigns WHERE status='scheduled' AND scheduled_at <= now()
- *   3. Each due campaign is sent headlessly (no SSE — DB-only progress)
+ *   3. Due campaigns are started in the background (progress is in the database)
  *   4. An audit record is written to cron_job_runs
- *   5. Response includes { processed, results[] }
+ *   5. Response includes { processed, started[] } within a second or two
  */
-import { Router } from 'express';
-import type { Request, Response } from 'express';
-import { sendSuccess } from '../lib/response.js';
-import { AppError } from '../lib/app-error.js';
 import { HttpStatus } from '@saas/shared';
+import type { Request, Response } from 'express';
+import { Router } from 'express';
+
 import { env } from '../config/env.js';
 import { supabaseAdmin } from '../config/supabase.js';
-import { logger } from '../lib/logger.js';
 import { processScheduledCampaigns } from '../features/campaigns/campaigns.service.js';
+import { processAutoLeads } from '../features/leads/leads.service.js';
+import { AppError } from '../lib/app-error.js';
+import { logger } from '../lib/logger.js';
+import { sendSuccess } from '../lib/response.js';
 import { cronRateLimiter } from '../middleware/rate-limiters.middleware.js';
 
 export const cronRouter = Router();
@@ -66,65 +68,71 @@ function validateCronSecret(req: Request, res: Response, next: Function): void {
  *
  * Optional request body: { "source": "cron-job.org" }
  */
-cronRouter.post('/process', cronRateLimiter, validateCronSecret, async (req: Request, res: Response) => {
-  const source = req.body?.source || 'unknown';
-  const startedAt = Date.now();
+cronRouter.post(
+  '/process',
+  cronRateLimiter,
+  validateCronSecret,
+  async (req: Request, res: Response) => {
+    const source = req.body?.source || 'unknown';
+    const startedAt = Date.now();
 
-  logger.info({ source }, 'Cron: /process triggered');
+    logger.info({ source }, 'Cron: /process triggered');
 
-  let processed = 0;
-  let results: object[] = [];
-  let cronError: string | undefined;
+    let processed = 0;
+    let started: string[] = [];
+    let cronError: string | undefined;
 
-  try {
-    const outcome = await processScheduledCampaigns();
-    processed = outcome.processed;
-    results = outcome.results;
-  } catch (err) {
-    cronError = err instanceof Error ? err.message : 'Unknown error';
-    logger.error({ err, source }, 'Cron: processScheduledCampaigns threw an error');
-  }
+    try {
+      const outcome = await processScheduledCampaigns();
+      started = outcome.started;
+      processed = started.length;
+      // Not awaited: it sends emails, and cron services give up after ~30s
+      processAutoLeads().catch((err: unknown) => logger.error({ err }, 'Cron: auto leads failed'));
+    } catch (err) {
+      cronError = err instanceof Error ? err.message : 'Unknown error';
+      logger.error({ err, source }, 'Cron: processScheduledCampaigns threw an error');
+    }
 
-  const durationMs = Date.now() - startedAt;
+    const durationMs = Date.now() - startedAt;
 
-  // Write audit record to DB (fire-and-forget — don't block the response)
-  supabaseAdmin
-    .from('cron_job_runs')
-    .insert({
-      source,
-      campaigns_processed: processed,
-      duration_ms: durationMs,
-      results: results.length > 0 ? results : null,
-      error: cronError ?? null,
-    })
-    .then(({ error }) => {
-      if (error) {
-        logger.warn({ error }, 'Cron: failed to write audit record');
-      }
-    });
+    // Write audit record to DB (fire-and-forget — don't block the response)
+    supabaseAdmin
+      .from('cron_job_runs')
+      .insert({
+        source,
+        campaigns_processed: processed,
+        duration_ms: durationMs,
+        results: started.length > 0 ? started : null,
+        error: cronError ?? null,
+      })
+      .then(({ error }) => {
+        if (error) {
+          logger.warn({ error }, 'Cron: failed to write audit record');
+        }
+      });
 
-  if (cronError) {
-    // Still respond 200 so cron-job.org doesn't disable the job on transient errors
+    if (cronError) {
+      // Still respond 200 so cron-job.org doesn't disable the job on transient errors
+      sendSuccess(res, {
+        success: false,
+        processed: 0,
+        durationMs,
+        error: cronError,
+        source,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
+    logger.info({ source, processed, durationMs }, 'Cron: /process complete');
+
     sendSuccess(res, {
-      success: false,
-      processed: 0,
+      success: true,
+      processed,
       durationMs,
-      error: cronError,
+      started,
       source,
       timestamp: new Date().toISOString(),
     });
-    return;
   }
-
-  logger.info({ source, processed, durationMs }, 'Cron: /process complete');
-
-  sendSuccess(res, {
-    success: true,
-    processed,
-    durationMs,
-    results,
-    source,
-    timestamp: new Date().toISOString(),
-  });
-});
-
+);

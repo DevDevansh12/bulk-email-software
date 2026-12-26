@@ -17,8 +17,11 @@ export function renderEmailHtml(body: string, clickUrl: string, openUrl: string)
   // Keep every other attribute on the link (style, class...) and decode &amp; so the redirect target stays valid
   content = content.replace(
     /(<a\s+(?:[^>]*?\s+)?href=)(["'])(https?:\/\/[^"']+)\2/gi,
-    (_match, prefix: string, quote: string, url: string) =>
-      `${prefix}${quote}${clickUrl}?url=${encodeURIComponent(url.replace(/&amp;/gi, '&'))}${quote}`
+    (match, prefix: string, quote: string, url: string) =>
+      // An opt-out is not a click
+      url.includes('/tracking/unsubscribe/')
+        ? match
+        : `${prefix}${quote}${clickUrl}?url=${encodeURIComponent(url.replace(/&amp;/gi, '&'))}${quote}`
   );
 
   const openPixelTag = `<img src="${openUrl}" width="1" height="1" alt="" style="display:none;width:1px;height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;" />`;

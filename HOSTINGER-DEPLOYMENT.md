@@ -21,15 +21,15 @@ The Supabase database is hosted separately and only needs its migrations applied
 hPanel → **Websites → Add website → Node.js Apps → Import Git repository**, then pick
 `mamotechnolabsll/Bulk-email-software`, branch `main`.
 
-| Field | Value |
-| --- | --- |
-| Framework preset | Express (or "Other") |
-| Node.js version | **22.x** (20.x minimum) |
-| Root directory | `./` (repo root, leave the default) |
-| Package manager | `npm` |
-| Build command | `npm run build` |
+| Field            | Value                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------- |
+| Framework preset | Express (or "Other")                                                                              |
+| Node.js version  | **22.x** (20.x minimum)                                                                           |
+| Root directory   | `./` (repo root, leave the default)                                                               |
+| Package manager  | `npm`                                                                                             |
+| Build command    | `npm run build`                                                                                   |
 | Output directory | leave empty / repo root. **Not** `apps/server/dist`: dependencies live in the root `node_modules` |
-| Entry file | `server.js` |
+| Entry file       | `server.js`                                                                                       |
 
 `server.js` at the repo root just starts `apps/server/dist/apps/server/src/index.js`.
 
@@ -95,33 +95,36 @@ Restarting is not enough.
 
 ## 5. Scheduled campaigns (cron)
 
-In production the server does **not** run its own scheduler. Something must call it every minute:
+The server checks for due campaigns every 30 seconds while it is running, but Hostinger can stop the
+app when nobody visits it. Something must call it every minute to keep it awake. Use **one** of:
 
-- **cron-job.org** (recommended, see `apps/server/CRON-JOB-ORG-SETUP.md`):
+- **Supabase** (no extra account): run `supabase/scheduler_ping.sql` in the SQL Editor.
+
+- **cron-job.org** (see `apps/server/CRON-JOB-ORG-SETUP.md`):
   `POST https://bulkflow.in/api/v1/cron/process`, header `X-Cron-Secret: <CRON_SECRET>`, every 1 minute.
 
-Without this, "Schedule for later" campaigns never send. Immediate sends work without cron.
+Without this, "Schedule for later" campaigns send late or not at all. Immediate sends work without cron.
 
 ## 6. Verify
 
-| Check | Expected |
-| --- | --- |
-| `https://bulkflow.in/` and `/login` | The React app |
-| `https://bulkflow.in/health` | `{"success":true,"data":{"status":"ok",...}}` |
-| `https://bulkflow.in/health/ready` | `"database":"ok"`. `degraded` means wrong Supabase vars |
-| App logs at startup | `Static file serving enabled` and `Server listening on port …` |
+| Check                               | Expected                                                       |
+| ----------------------------------- | -------------------------------------------------------------- |
+| `https://bulkflow.in/` and `/login` | The React app                                                  |
+| `https://bulkflow.in/health`        | `{"success":true,"data":{"status":"ok",...}}`                  |
+| `https://bulkflow.in/health/ready`  | `"database":"ok"`. `degraded` means wrong Supabase vars        |
+| App logs at startup                 | `Static file serving enabled` and `Server listening on port …` |
 
 ## 7. Troubleshooting
 
-| Symptom | Cause / fix |
-| --- | --- |
-| Build fails | Open the build log. Run `npm run build` locally; it should fail the same way. |
-| `Route not found: GET /` | React build not found. The startup log `Static middleware paths initialized` lists the paths tried; the output directory must be the repo root. |
-| Blank page, console says missing `VITE_SUPABASE_URL` | Add the `VITE_*` vars, then redeploy. |
-| App crashes on start with an env error | A required server variable is missing (`SUPABASE_*`). |
-| `Cannot find package '@saas/shared'` | Output directory was set to `apps/server` or `apps/server/dist`. Set it to the repo root. |
-| Login works locally but not live | `CLIENT_URL` doesn't match the domain users visit, or Supabase Site URL is wrong. |
-| Gmail rejects sending | Use an App Password; `EMAIL_FROM` must equal `SMTP_USER` or a verified alias. |
+| Symptom                                              | Cause / fix                                                                                                                                     |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build fails                                          | Open the build log. Run `npm run build` locally; it should fail the same way.                                                                   |
+| `Route not found: GET /`                             | React build not found. The startup log `Static middleware paths initialized` lists the paths tried; the output directory must be the repo root. |
+| Blank page, console says missing `VITE_SUPABASE_URL` | Add the `VITE_*` vars, then redeploy.                                                                                                           |
+| App crashes on start with an env error               | A required server variable is missing (`SUPABASE_*`).                                                                                           |
+| `Cannot find package '@saas/shared'`                 | Output directory was set to `apps/server` or `apps/server/dist`. Set it to the repo root.                                                       |
+| Login works locally but not live                     | `CLIENT_URL` doesn't match the domain users visit, or Supabase Site URL is wrong.                                                               |
+| Gmail rejects sending                                | Use an App Password; `EMAIL_FROM` must equal `SMTP_USER` or a verified alias.                                                                   |
 
 ## Updating
 
